@@ -1,5 +1,17 @@
 # Historial · SC Launcher Móvil
 
+## 2026-11-24 01:45Z · sc-memoria-cliente 1.9.1 PUBLICADA en PC: partículas de evolución tarde o sin salir
+- **Reporte (jugador vía Felix):** Kalos sin partículas azules al evolucionar, Kanto después de evolucionar.
+- **Causa medida:** mod de cliente `cobbleboost` 1.1.2 (obligatorio en PC y en los 3 modpacks del móvil): su limitador viene
+  encendido de fábrica (`particleSpawnRate 0.5`, `maxParticlesPerStorm 16`) y cancela ticks del ParticleStorm de Cobblemon.
+  Mismo cliente, solo ese ajuste: encendido = nube a 13,5 s (especie cambia a 11,3), apagado = 6,3-11,2 s. Servidor descartado.
+- **Arreglo:** `CobbleBoostParticleLimiterMixin` (shouldSkipTick → false, solo con cobbleboost 1.1.x). 1.9.1 = 1.9.0 + eso
+  (`fix/cobbleboost-particulas`, worktree `sc-memoria-cliente-cobbleboost`, 4c81416); 1.8.1 = 1.8.0 + eso para Móvil/Lite
+  (`fix/cobbleboost-particulas-1.8`, worktree `-cobbleboost18`, 501de7b). Probada la 1.9.1 con el limitador encendido: 6,1-11,3 s OK.
+- **Publicado PC:** manifiesto 48aa00b6 → 18917904 (copia `launcher/_backup-cobbleboost-191-20261124-014055/`), por Cloudflare OK.
+- **Pendiente:** probar 1.8.1 y publicarla en Móvil/Lite (`--rehacer-movil --mod-movil`); auto.log (mrpack + Móvil PRO con 1.9.1);
+  novedad (OK de Felix); ramas sin push. Brief: `E:/tmp/relevos/2026-11-24-particulas-evolucion.md`.
+
 ## 2026-11-17 · Login Microsoft con NUESTRA app de Entra (Mojang la aprobó; app 0.1.27 PUBLICADA)
 - Felix recibió el correo de Mojang Enforcement (lote aprobado para la allow list; el correo no dice el appID).
 - Comprobado que es la nuestra: con `b02d1916-762f-4732-ad9e-f10fc0a71fe9`, código de dispositivo + Felix en

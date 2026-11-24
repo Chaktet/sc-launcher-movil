@@ -7,10 +7,9 @@
   **Lite 2.4.88-lite-r2**, **PRO 2.4.88-1.1.179-r9**. Comprobado dentro de los .mrpack: Móvil y Lite = sc-memoria 1.8.1; PRO y los 3 de PC = 1.9.1
   (un solo jar cada uno). Manifiestos sc-pack/-lite/-pro con la versión nueva; los 3 .mrpack por Cloudflare con el tamaño del manifiesto.
   `auto.log` 01:53-01:59Z sin ERROR (los 11 ERROR anteriores son del 11-11 y 17-11).
-- **Novedad:** vista previa en diseño-pruebas (mensaje 1574605624753389769, tipo modpack/arreglo «Las partículas de evolución vuelven a verse a su hora»).
-  NO publicada: espera el OK de Felix. Sin probar en móvil real.
-- Ramas `fix/cobbleboost-particulas` y `fix/cobbleboost-particulas-1.8` de `sc-memoria-cliente`: sin push ni fusión (decide Felix).
-- Cierre: queda abierta — OK de Felix para publicar la novedad y decidir qué se hace con las dos ramas.
+- **Novedad PUBLICADA** en el launcher tras OK de Felix (título «Partículas de evolución en el tiempo exacto», id 2026-11-23-modpack-Particulas-de-evolucion-en-el-tiempo-exacto; comprobada por Cloudflare). Discord: pendiente de las 8 entradas. Sin probar en móvil real.
+- Ramas `fix/cobbleboost-particulas` y `fix/cobbleboost-particulas-1.8` de `sc-memoria-cliente`: subidas a origin sin fusionar (Felix: «Subirlas»).
+- Cierre: cerrada (queda solo fusionar las ramas a main cuando Felix lo pida).
 
 ## 2026-11-24 01:45Z · sc-memoria-cliente 1.9.1 PUBLICADA en PC: partículas de evolución tarde o sin salir
 - **Reporte (jugador vía Felix):** Kalos sin partículas azules al evolucionar, Kanto después de evolucionar.
@@ -54,7 +53,7 @@
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
-- **24-11 · Partículas de evolución (cobbleboost): PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) PUBLICADOS y verificados.** Falta: OK de Felix para la novedad (vista previa 1574605624753389769) y decidir ramas `fix/cobbleboost-particulas*` (sin push).
+- **24-11 · Partículas de evolución (cobbleboost): CERRADA.** PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) publicados y verificados; novedad en el launcher; ramas `fix/cobbleboost-particulas*` subidas, sin fusionar.
 - **17-11 · Login Microsoft con nuestra app `b02d1916…` (aprobada por Mojang, cadena hasta `login_with_xbox` 200).**
   App **0.1.27** (code 28, commit 3d418390) **PUBLICADA** 18-11 ~02:40Z, APK OK por Cloudflare. Sin móvil real. PC sigue con Helios.
 - **12-11 · App 0.1.26 PUBLICADA** (code 27, 20:42Z): en Móvil PRO el botón «Pokémon» (M) abría el mapa de Xaero; ahora las teclas del

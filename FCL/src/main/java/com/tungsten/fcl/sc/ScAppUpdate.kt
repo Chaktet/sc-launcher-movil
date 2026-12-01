@@ -94,8 +94,15 @@ object ScAppUpdate {
     /** Background thread. Downloads the pending APK (with progress in our page) and opens Android's installer. */
     fun downloadAndInstall(activity: MainActivity) {
         val p = pending ?: return
-        if (!busy.compareAndSet(false, true)) return // one download/install at a time
+        if (!busy.compareAndSet(false, true)) {
+            // one download/install at a time; a second «Actualizar» used to do nothing visible (helper report 01-12)
+            ScUi.js("scApp.dialogo('Actualización en marcha', 'La nueva versión ya se está preparando. Espera unos segundos: Android te pedirá instalarla.', '', 'Entendido', null)")
+            return
+        }
+        val titulo = "Descargando SC Launcher ${p.versionName}"
         try {
+            // checking a cached 100 MB APK and handing it to Android take seconds: say so instead of a still screen
+            progress(titulo, -1, "Comprobando la nueva versión…")
             if (p.size <= 0 || p.size > MAX_APK) throw ScError("No se pudo actualizar", "La nueva versión anunciada no es válida.")
             val dir = File(activity.cacheDir, "sc-app").apply { mkdirs() }
             dir.listFiles()?.filter { !it.name.contains(p.versionName) }?.forEach { it.delete() }
@@ -122,7 +129,7 @@ object ScAppUpdate {
                                 val pct = (total * 100 / p.size).toInt()
                                 if (pct != last) {
                                     last = pct
-                                    progress("Descargando SC Launcher ${p.versionName}", pct, "${total / 1_048_576}/${p.size / 1_048_576} MB")
+                                    progress(titulo, pct, "${total / 1_048_576}/${p.size / 1_048_576} MB")
                                 }
                             }
                         }
@@ -140,9 +147,12 @@ object ScAppUpdate {
                 apk.delete()
                 if (!part.renameTo(apk)) throw ScError("No se pudo guardar", "No se pudo guardar la nueva versión.")
             }
+            progress(titulo, -1, "Comprobando la nueva versión…")
             verifyApk(activity, apk, p)
+            progress(titulo, 100, "Abriendo el instalador de Android…")
+            // on this background thread: the session copy (~100 MB) used to run on the UI thread and froze the screen
+            openInstaller(activity, apk)
             ScUi.js("scApp.listo()")
-            activity.runOnUiThread { openInstaller(activity, apk) }
         } catch (e: ScError) {
             fallida = p.versionCode
             ScUi.js("scApp.error(${JSONObject.quote(e.titulo)}, ${JSONObject.quote(e.texto)})")
@@ -236,10 +246,41 @@ object ScAppUpdate {
         }.toSet()
     }
 
+    /** Session id waiting for Android's answer (ScResultadoInstalacion), -1 when none. */
+    @Volatile private var esperando = -1
+    private const val ESPERA_MS = 20_000L
+
+    /** ScResultadoInstalacion got Android's answer for [id]: the fallback screen is not needed. */
+    fun respuesta(id: Int) { if (esperando == id) esperando = -1 }
+
+    /**
+     * Android's plain «install this APK» screen. Used when the session cannot be created, when Android's confirmation
+     * cannot be opened, or when no answer came for [ESPERA_MS] (some phones drop the session's status: the player
+     * pressed «Actualizar» and nothing happened, helper report 01-12).
+     */
+    fun pantallaInstalar(activity: android.app.Activity, apk: File) {
+        activity.runOnUiThread {
+            runCatching {
+                val uri = FileProvider.getUriForFile(activity, activity.packageName + ".provider", apk)
+                activity.startActivity(
+                    Intent(Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }.onFailure {
+                Logging.LOG.log(Level.WARNING, "SC app update: installer screen failed", it)
+                ScUi.js("scApp.error('No se pudo abrir el instalador', 'Descarga la app desde servidorcobblemon.es e instálala encima: no pierdes nada.')")
+            }
+        }
+    }
+
+    /** Background thread (the session copy is ~100 MB). */
     private fun openInstaller(activity: MainActivity, apk: File) {
         if (Build.VERSION.SDK_INT >= 26 && !activity.packageManager.canRequestPackageInstalls()) {
             // Android asks once to allow installing from this app; the verified APK stays, «Continuar» goes on with it
-            activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+            activity.runOnUiThread {
+                activity.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.packageName)))
+            }
             ScUi.js("scApp.dialogo('Permite instalar la actualización', 'Activa «Permitir de esta fuente» para SC Launcher, vuelve aquí y pulsa Continuar.', 'Más tarde', 'Continuar', 'actualizarApp')")
             return
         }
@@ -266,17 +307,24 @@ object ScAppUpdate {
                 // by itself in its new version. ScResultadoInstalacion also shows Android's confirmation when it is needed.
                 val app = activity.applicationContext
                 val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
-                val status = PendingIntent.getActivity(app, id, Intent(app, ScResultadoInstalacion::class.java), flags)
+                val status = PendingIntent.getActivity(app, id,
+                    Intent(app, ScResultadoInstalacion::class.java).putExtra(ScResultadoInstalacion.EXTRA_SESION, id)
+                        .putExtra(ScResultadoInstalacion.EXTRA_APK, apk.path), flags)
+                esperando = id
                 s.commit(status.intentSender)
             }
+            // no answer from Android in time: abandon the session and open the plain installer screen
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                if (esperando == id) {
+                    esperando = -1
+                    Logging.LOG.log(Level.WARNING, "SC app update: no answer for session $id in ${ESPERA_MS / 1000} s, installer screen")
+                    runCatching { pi.abandonSession(id) }
+                    pantallaInstalar(activity, apk)
+                }
+            }, ESPERA_MS)
         } catch (e: Exception) {
             Logging.LOG.log(Level.WARNING, "SC app update: session failed, falling back to the installer screen", e)
-            val uri = FileProvider.getUriForFile(activity, activity.packageName + ".provider", apk)
-            activity.startActivity(
-                Intent(Intent.ACTION_VIEW)
-                    .setDataAndType(uri, "application/vnd.android.package-archive")
-                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+            pantallaInstalar(activity, apk)
         }
     }
 
@@ -316,14 +364,25 @@ object ScAppUpdate {
  * when it asks for one, opens the app again in its new version when it worked, and reports a failure in our page.
  */
 class ScResultadoInstalacion : android.app.Activity() {
+    companion object {
+        const val EXTRA_SESION = "sc_sesion"
+        const val EXTRA_APK = "sc_apk"
+    }
+
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         val i = intent
+        ScAppUpdate.respuesta(i.getIntExtra(EXTRA_SESION, -2))
         when (i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION -> {
                 @Suppress("DEPRECATION")
                 val confirm = i.getParcelableExtra<Intent>(Intent.EXTRA_INTENT)
-                confirm?.let { runCatching { startActivity(it) } }
+                // Android's confirmation could not be opened: the plain installer screen instead of nothing at all
+                val abierto = confirm != null && runCatching { startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+                if (!abierto) {
+                    Logging.LOG.log(Level.WARNING, "SC app update: confirmation could not be opened, installer screen")
+                    i.getStringExtra(EXTRA_APK)?.let { File(it) }?.takeIf { it.isFile }?.let { ScAppUpdate.pantallaInstalar(this, it) }
+                }
             }
             PackageInstaller.STATUS_SUCCESS -> runCatching {
                 startActivity(Intent(this, com.tungsten.fcl.activity.SplashActivity::class.java)

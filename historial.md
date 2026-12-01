@@ -1,6 +1,6 @@
 # Historial · SC Launcher Móvil
 
-## 2026-12-01 16:30Z · App 0.1.28: pantalla negra al volver de otra app (reporte del helper JustNocu)
+## 2026-12-01 16:30Z · App 0.1.28 PUBLICADA: pantalla negra al volver de otra app (reporte del helper JustNocu)
 - **Reporte:** jugando en el móvil, cambiar de app y volver deja la pantalla en negro sin respuesta; solo sirve cerrar la app.
 - **Causa (código):** Android mata el proceso en segundo plano para liberar memoria; al volver, la tarea recrea `JVMActivity`
   en un proceso nuevo sin juego (`fclBridge` null) y FCL solo hacía `return` en `onCreate` → pantalla vacía sin salida.
@@ -10,7 +10,9 @@
 - **Verificado:** CI run 46682576320 verde (3 APK + emulador). Caso nuevo en `sc-ui-check.mjs`: Inicio, kill -9 del proceso,
   abrir la app → MainActivity delante, línea `SC: JVMActivity recreated without a game`, sin FATAL. Sin probar en móvil real.
 - La partida en curso se pierde igual (la cerró Android); solo se evita la pantalla muerta.
-- Cierre: queda abierta — publicar 0.1.28 (fusionar a main + etiqueta) pendiente del OK de Felix.
+- **Publicada** (Felix «Sí, publícala»): main ff + etiqueta v0.1.28. Run 46689022204: falló 1 vez solo el control intermitente SC-47,
+  relanzado → verde, release con 3 APK. `sc-app.json` = 0.1.28 (code 29); los 3 APK por Cloudflare con tamaño y sha256 = manifiesto.
+- Cierre: cerrada (sin probar en móvil real; si vuelve a pasar, pedir el log de la app al jugador).
 
 ## 2026-11-24 02:05Z · sc-memoria-cliente 1.8.1 PUBLICADA en Móvil/Lite: partículas de evolución (cierra el arreglo de cobbleboost)
 - **Probada 1.8.1** (copia `E:/tmp/evo-particulas/cliente-solo`, cobbleboost con limitador encendido): nube de ~1.200 partículas a los 6,1 s,

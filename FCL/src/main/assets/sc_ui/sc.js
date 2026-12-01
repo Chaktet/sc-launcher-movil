@@ -369,7 +369,7 @@
   // the last game ran out of memory and Minecraft dropped our pack: say so (once per game; a crash screen already says it)
   try { const m = SC.packFallido ? SC.packFallido() : ''; if (m && !cierreAlEntrar) dialogo('Texturas sin cargar', JSON.parse(m).texto, '', 'Entendido', null) } catch (e) {}
   // what the app corrected by itself since the last game (automatic repair, renderer, view distance, safe mode)
-  function notaAuto() { try { const n = SC.notaAuto ? SC.notaAuto() : ''; if (n) dialogo('Lo hemos arreglado solo', n, '', 'Entendido', null) } catch (e) {} }
+  function notaAuto() { try { const n = SC.notaAuto ? SC.notaAuto() : ''; if (n) { const i = n.indexOf('|'); dialogo(i > 0 ? n.slice(0, i) : 'Lo hemos arreglado solo', i > 0 ? n.slice(i + 1) : n, '', 'Entendido', null) } } catch (e) {} }
   notaAuto(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notaAuto() })
   // a newer app on our website: checked at start, when coming back to the app and every 30 min (Wi-Fi: installs by itself)
   if (SC.buscarActualizacion) {

@@ -396,6 +396,31 @@ if (COMPLETA) {
 writeFileSync('evidence/juego-ventana.txt', (lc.match(/.*(--width|--height|windowScale|Window size|setScaleFactor|\d{3,4}x\d{3,4}).*/g) || []).filter((l) => /tungsten|fcl|Bridge|JVM|width/i.test(l)).slice(0, 60).join('\n') + '\n')
 comprueba(!/Failed to load view group|Failed to generate default controller/.test(lc), 'the touch layout with the server keys loads without errors')
 informe.push('INFO ' + `game watched for ${Math.round((Date.now() - tJuego) / 60000)} min after it started (see juego-tiempos.txt)`)
+// Coming back after Android killed the app in background (helper report 01-12: black screen, nothing works). HOME,
+// SIGKILL the process as the low-memory killer does, open the app again: the task restores JVMActivity in a fresh
+// process with no game, and it must hand over to the launcher (ScVuelta), not stay black.
+try {
+  const sh = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
+  sh('input', 'keyevent', 'KEYCODE_HOME')
+  await sleep(4000)
+  const pid = sh('pidof', pkg).split(/\s+/)[0]
+  execFileSync('adb', ['logcat', '-c'])
+  sh('run-as', pkg, 'kill', '-9', pid)
+  await sleep(3000)
+  const muerto = !sh('pidof', pkg).split(/\s+/).includes(pid)
+  sh('monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1')
+  let delante = ''
+  for (let s = 0; s < 30 && !/MainActivity/.test(delante); s += 2) {
+    await sleep(2000)
+    delante = sh('dumpsys', 'activity', 'activities').split('\n').filter((l) => /ResumedActivity/.test(l)).join(' ')
+  }
+  const lv = execFileSync('adb', ['logcat', '-d'], { maxBuffer: 64 * 1024 * 1024 }).toString()
+  writeFileSync('evidence/vuelta-tras-matar.txt', `pid ${pid} killed: ${muerto}\nresumed: ${delante}\n\n` + lv.split('\n').filter((l) => /SC: JVMActivity|FATAL|AndroidRuntime|ResumedActivity/.test(l)).slice(0, 80).join('\n') + '\n')
+  comprueba(muerto && /MainActivity/.test(delante) && /SC: JVMActivity recreated without a game/.test(lv) && !/FATAL EXCEPTION/.test(lv),
+    `back from another app after Android killed the game: the launcher opens with the note, no black screen${muerto ? '' : ' (the process did not die)'}`)
+} catch (e) {
+  comprueba(false, 'back from another app after Android killed the game: ' + e.message.split('\n')[0])
+}
 const texto = informe.join('\n') + (errores.length ? '\n\n' + errores.join('\n') : '')
 writeFileSync('evidence/ui-check.txt', texto + '\n')
 console.log(texto)

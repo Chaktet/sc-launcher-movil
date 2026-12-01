@@ -108,6 +108,8 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
         setContentView(R.layout.activity_jvm);
         if (menuType == null || fclBridge == null) {
             Logging.LOG.log(Level.WARNING, "Failed to get ControllerType or FCLBridge, task canceled.");
+            // SC: process killed in background, no game behind this screen: back to the launcher, not a black screen
+            com.tungsten.fcl.sc.ScVuelta.juegoPerdido(this);
             return;
         }
 
@@ -486,6 +488,11 @@ public class JVMActivity extends FCLActivity implements TextureView.SurfaceTextu
 
     @Override
     protected void onDestroy() {
+        if (menu == null) {
+            // SC: finished in onCreate without a game (ScVuelta): nothing was set up, the native bridge may not be loaded
+            super.onDestroy();
+            return;
+        }
         DisplayManager displayManager = (DisplayManager) getSystemService(Context.DISPLAY_SERVICE);
         if (displayManager != null) {
             displayManager.unregisterDisplayListener(displayListener);

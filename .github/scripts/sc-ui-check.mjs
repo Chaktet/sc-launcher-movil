@@ -403,11 +403,14 @@ try {
   const sh = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
   sh('input', 'keyevent', 'KEYCODE_HOME')
   await sleep(4000)
-  const pid = sh('pidof', pkg).split(/\s+/)[0]
+  // the game renames its process (logcat shows «cobblemon.movil»), so pidof finds nothing: ask ActivityManager
+  const pidDe = () => (sh('dumpsys', 'activity', 'processes', pkg).match(new RegExp('ProcessRecord\\{\\w+ (\\d+):' + pkg.replace(/\./g, '\\.') + '/')) || [])[1] || ''
+  const pid = pidDe()
+  if (!pid) throw new Error('no app process found after HOME')
   execFileSync('adb', ['logcat', '-c'])
   sh('run-as', pkg, 'kill', '-9', pid)
   await sleep(3000)
-  const muerto = !sh('pidof', pkg).split(/\s+/).includes(pid)
+  const muerto = pidDe() !== pid
   sh('monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1')
   let delante = ''
   for (let s = 0; s < 30 && !/MainActivity/.test(delante); s += 2) {

@@ -1,5 +1,16 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-01 20:30Z · App 0.1.29 PUBLICADA: «le doy a Actualizar y no pasa nada» (helper JustNocu)
+- Sin log del móvil, causa exacta sin confirmar. Caminos mudos encontrados en `ScAppUpdate`: (a) una descarga automática por Wi-Fi
+  dejaba `busy` puesto y el botón no hacía nada; (b) comprobar el APK de 100 MB sin nada en pantalla; (c) la copia a la sesión del
+  instalador iba en el hilo de la UI (pantalla congelada); (d) si Android no abría su confirmación o no devolvía el estado, nada.
+- Arreglo (Felix «Blindar el actualizador»): diálogo «Actualización en marcha», progreso en cada paso, copia fuera de la UI,
+  vigilante de 20 s que abandona la sesión y abre la pantalla normal de instalar APK, y lo mismo si la confirmación no se abre.
+- Verificado: CI 46709227718 verde (incl. «a newer app… handed to Android's installer» y la vuelta tras matar el juego); etiqueta
+  v0.1.29 (run 46725543073: SC-47 intermitente 1 vez, relanzado → verde); `sc-app.json` = 0.1.29 (code 30); 3 APK por Cloudflare
+  con tamaño y sha256 = manifiesto. Al helper: instalar el APK a mano (solo ayuda desde la próxima actualización).
+- Cierre: cerrada (sin probar en móvil real; si vuelve a fallar, pedir «Informe para soporte» y modelo del móvil).
+
 ## 2026-12-01 16:30Z · App 0.1.28 PUBLICADA: pantalla negra al volver de otra app (reporte del helper JustNocu)
 - **Reporte:** jugando en el móvil, cambiar de app y volver deja la pantalla en negro sin respuesta; solo sirve cerrar la app.
 - **Causa (código):** Android mata el proceso en segundo plano para liberar memoria; al volver, la tarea recrea `JVMActivity`
@@ -67,6 +78,8 @@
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
+- **01-12 · App 0.1.29 PUBLICADA** (code 30, commit a98a4ac4): actualizador blindado (cada paso visible, si Android no responde en
+  20 s abre su pantalla de instalación). Antes 0.1.28 (pantalla negra al volver de otra app). Sin móvil real.
 - **24-11 · Partículas de evolución (cobbleboost): CERRADA.** PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) publicados y verificados; novedad en el launcher; ramas `fix/cobbleboost-particulas*` subidas, sin fusionar.
 - **17-11 · Login Microsoft con nuestra app `b02d1916…` (aprobada por Mojang, cadena hasta `login_with_xbox` 200).**
   App **0.1.27** (code 28, commit 3d418390) **PUBLICADA** 18-11 ~02:40Z, APK OK por Cloudflare. Sin móvil real. PC sigue con Helios.

@@ -1,5 +1,17 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-01 16:30Z · App 0.1.28: pantalla negra al volver de otra app (reporte del helper JustNocu)
+- **Reporte:** jugando en el móvil, cambiar de app y volver deja la pantalla en negro sin respuesta; solo sirve cerrar la app.
+- **Causa (código):** Android mata el proceso en segundo plano para liberar memoria; al volver, la tarea recrea `JVMActivity`
+  en un proceso nuevo sin juego (`fclBridge` null) y FCL solo hacía `return` en `onCreate` → pantalla vacía sin salida.
+  Descartado que el juego se cierre solo al ir a segundo plano: en el emulador sigue vivo tras Inicio.
+- **Arreglo:** `sc/ScVuelta.kt` abre el launcher con el aviso «El juego se cerró» (título propio vía `título|texto` en `sc.js`)
+  y cierra esa pantalla; `onDestroy` no toca nada si no hubo juego. Versión 0.1.28 (code 29). Rama `fix/pantalla-negra-vuelta`.
+- **Verificado:** CI run 46682576320 verde (3 APK + emulador). Caso nuevo en `sc-ui-check.mjs`: Inicio, kill -9 del proceso,
+  abrir la app → MainActivity delante, línea `SC: JVMActivity recreated without a game`, sin FATAL. Sin probar en móvil real.
+- La partida en curso se pierde igual (la cerró Android); solo se evita la pantalla muerta.
+- Cierre: queda abierta — publicar 0.1.28 (fusionar a main + etiqueta) pendiente del OK de Felix.
+
 ## 2026-11-24 02:05Z · sc-memoria-cliente 1.8.1 PUBLICADA en Móvil/Lite: partículas de evolución (cierra el arreglo de cobbleboost)
 - **Probada 1.8.1** (copia `E:/tmp/evo-particulas/cliente-solo`, cobbleboost con limitador encendido): nube de ~1.200 partículas a los 6,1 s,
   baja al cambiar a Vaporeon (11,2 s); log `CobbleBoostParticleLimiterMixin active`. Cliente cerrado, cola soltada.

@@ -1,5 +1,11 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-03 16:10Z · Optimización de los modpacks y plan de «Mods opcionales»
+- Jugadores vía Felix: el móvil «no tiene mods de optimización correctos», y piden poder añadir y quitar mods (salvo los obligatorios).
+- Modpacks: Móvil 2.4.206 y Lite llevan Enhanced Block Entities; al PRO r10 se le quitan visuality, sound-physics, fallingleaves, SubtleEffects y bobby (detalle en `E:/RESOURCE-MC/historial.md`). Verificado por Cloudflare; sin probar en un móvil real.
+- Mods opcionales: Felix eligió un catálogo elegido por nosotros, no subir .jar libres. Plan en `docs/PLAN-MODS-OPCIONALES.md` (catálogo = mods de cliente del PRO de PC, manifiesto `movil/mods-opcionales.json`, pantalla nueva con interruptores, se conservan al actualizar). Antes de hacerlo: lista final de mods (Felix) y concepto de la pantalla (Codex → Felix).
+- Cierre: queda abierta. Catálogo de mods opcionales pendiente del OK de Felix a la lista. Datos del jugador (perfil, modelo de móvil, síntoma, «Informe para soporte»): los pide Felix.
+
 ## 2026-12-01 20:30Z · App 0.1.29 PUBLICADA: «le doy a Actualizar y no pasa nada» (helper JustNocu)
 - Sin log del móvil, causa exacta sin confirmar. Caminos mudos encontrados en `ScAppUpdate`: (a) una descarga automática por Wi-Fi
   dejaba `busy` puesto y el botón no hacía nada; (b) comprobar el APK de 100 MB sin nada en pantalla; (c) la copia a la sesión del

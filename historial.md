@@ -6,7 +6,11 @@
 - Código: la pantalla de arranque no muestra %, así que el 100 % es la preparación de la app o la barra de carga de Minecraft (2-13 min en móviles).
 - Hallazgo (sin arreglar): `ScPack.playWhenReady` ignora «Reparar» sin avisar mientras corre la revisión en segundo plano (`running`/`enFondo`), y JUGAR espera a que acabe.
 - 2.ª captura: Huawei antiguo, app 0.1.29, renderizador Krypton Wrapper; «Informe para soporte» abre el menú Huawei Share (2 páginas) y no supo mandarlo por Discord. El zip queda en la caché de la app: solo sale compartiéndolo.
-- Cierre: queda abierta — Felix pide a Lean el informe (deslizar a la 2.ª página → Discord), captura del 100 % y modelo/RAM.
+- **Informe recibido** (`SC-informe-20261204-195410-970.zip`): Huawei JKM-LX3, Android 9, 2716 MB de RAM, Mali-G51, Lite 2.4.228-lite-r2, Xmx1180m, Krypton Wrapper.
+  La instalación acabó bien (12:46 de su hora, tras un corte de descarga). El juego carga 117 mods y empieza la recarga de recursos; el último intento
+  (19:29 de su hora) deja de escribir en «Dynamic model bakery initial baking finished» (19:31:00), sin atlas creados, sin error, crash report ni hs_err.
+- Causa probable (no demostrada): falta de memoria al cargar texturas; ya usa el modpack más ligero.
+- Cierre: queda abierta — Felix pasa a Lean la prueba (reiniciar, cerrar apps, esperar 10 min). Si se para igual, el móvil no llega con el Lite actual.
 
 ## 2026-12-03 16:10Z · Optimización de los modpacks y plan de «Mods opcionales»
 - Jugadores vía Felix: el móvil «no tiene mods de optimización correctos», y piden poder añadir y quitar mods (salvo los obligatorios).

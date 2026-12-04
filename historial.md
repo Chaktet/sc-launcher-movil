@@ -1,5 +1,12 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-04 22:55Z · Ticket #0180 (Lean, Kanto, móvil): «se queda en 100 % cargando», Jugar y Reparar no responden
+- Pedido: por qué puede pasar. Solo hay el texto del ticket y una captura de «Abriendo Minecraft · Arrancando Java… 6 s». Causa sin confirmar.
+- El nick exacto «Lean» no sale en Velocity (5 días). «Lean8002» sí entra a Kanto, pero sin pantallas SC y rechazando el pack: no consta que sea él.
+- Código: la pantalla de arranque no muestra %, así que el 100 % es la preparación de la app o la barra de carga de Minecraft (2-13 min en móviles).
+- Hallazgo (sin arreglar): `ScPack.playWhenReady` ignora «Reparar» sin avisar mientras corre la revisión en segundo plano (`running`/`enFondo`), y JUGAR espera a que acabe.
+- Cierre: queda abierta — Felix pide a Lean captura del 100 %, modelo/RAM, modpack e «Informe para soporte».
+
 ## 2026-12-03 16:10Z · Optimización de los modpacks y plan de «Mods opcionales»
 - Jugadores vía Felix: el móvil «no tiene mods de optimización correctos», y piden poder añadir y quitar mods (salvo los obligatorios).
 - Modpacks: Móvil 2.4.206 y Lite llevan Enhanced Block Entities; al PRO r10 se le quitan visuality, sound-physics, fallingleaves, SubtleEffects y bobby (detalle en `E:/RESOURCE-MC/historial.md`). Verificado por Cloudflare; sin probar en un móvil real.

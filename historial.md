@@ -5,7 +5,8 @@
 - El nick exacto «Lean» no sale en Velocity (5 días). «Lean8002» sí entra a Kanto, pero sin pantallas SC y rechazando el pack: no consta que sea él.
 - Código: la pantalla de arranque no muestra %, así que el 100 % es la preparación de la app o la barra de carga de Minecraft (2-13 min en móviles).
 - Hallazgo (sin arreglar): `ScPack.playWhenReady` ignora «Reparar» sin avisar mientras corre la revisión en segundo plano (`running`/`enFondo`), y JUGAR espera a que acabe.
-- Cierre: queda abierta — Felix pide a Lean captura del 100 %, modelo/RAM, modpack e «Informe para soporte».
+- 2.ª captura: Huawei antiguo, app 0.1.29, renderizador Krypton Wrapper; «Informe para soporte» abre el menú Huawei Share (2 páginas) y no supo mandarlo por Discord. El zip queda en la caché de la app: solo sale compartiéndolo.
+- Cierre: queda abierta — Felix pide a Lean el informe (deslizar a la 2.ª página → Discord), captura del 100 % y modelo/RAM.
 
 ## 2026-12-03 16:10Z · Optimización de los modpacks y plan de «Mods opcionales»
 - Jugadores vía Felix: el móvil «no tiene mods de optimización correctos», y piden poder añadir y quitar mods (salvo los obligatorios).

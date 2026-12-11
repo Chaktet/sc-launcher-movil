@@ -1,5 +1,10 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-11 · Responsive visual preview
+Raised the physical hit area of Play and Repair after the WebView scales the original scene. Measured 48–52 CSS pixels in five browser viewports from 568×320 to 960×540. Native Android verification remains open.
+Local isolated branch. No deployment, background change or release.
+Cierre: queda abierta — Codex, native verification and visual sign-off.
+
 ## 2026-12-01 16:30Z · App 0.1.28 PUBLICADA: pantalla negra al volver de otra app (reporte del helper JustNocu)
 - **Reporte:** jugando en el móvil, cambiar de app y volver deja la pantalla en negro sin respuesta; solo sirve cerrar la app.
 - **Causa (código):** Android mata el proceso en segundo plano para liberar memoria; al volver, la tarea recrea `JVMActivity`
@@ -67,6 +72,7 @@
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
+- Local responsive preview under review. Production unchanged.
 - **24-11 · Partículas de evolución (cobbleboost): CERRADA.** PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) publicados y verificados; novedad en el launcher; ramas `fix/cobbleboost-particulas*` subidas, sin fusionar.
 - **17-11 · Login Microsoft con nuestra app `b02d1916…` (aprobada por Mojang, cadena hasta `login_with_xbox` 200).**
   App **0.1.27** (code 28, commit 3d418390) **PUBLICADA** 18-11 ~02:40Z, APK OK por Cloudflare. Sin móvil real. PC sigue con Helios.

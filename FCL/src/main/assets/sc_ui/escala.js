@@ -9,6 +9,7 @@
     const w = window.innerWidth, h = window.innerHeight, b = document.body
     if (!b || !w || !h) return
     const s = Math.max(MIN, Math.min(1, w / REF_W, h / REF_H))
+    b.style.setProperty('--sc-touch-height', Math.ceil(48 / s) + 'px')
     if (s >= 1) { b.style.removeProperty('width'); b.style.removeProperty('height'); b.style.removeProperty('transform'); return }
     b.style.width = (w / s) + 'px'
     b.style.height = (h / s) + 'px'

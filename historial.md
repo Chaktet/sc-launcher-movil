@@ -1,5 +1,11 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-11 · Codex · Local performance candidates for the next release <!-- perf-local-1112 -->
+- Estado actual · HOLD for next version by Felix. Separate local perf/pack-write branch from main 374f0eff, commit bc538a1f. No push or release.
+- Batch .part writes in 128 KiB buffers. JVM simulation with 16 KiB chunks reduced writes from 1495 to 187, exact bytes after resuming. No change to SHA-256 or range handling.
+- Mobile and Lite resource pack candidates reduce 97.36 to 94.14 MB and 25.61 to 24.47 MB. Android PRO uses desktop pack. No device connected. Public CI build deferred.
+Cierre: queda abierta — Codex, run CI and test interrupted downloads, RAM, startup and FPS on a phone after release hold is lifted.
+
 ## 2026-12-04 22:55Z · Ticket #0180 (Lean, Kanto, móvil): «se queda en 100 % cargando», Jugar y Reparar no responden
 - Pedido: por qué puede pasar. Solo hay el texto del ticket y una captura de «Abriendo Minecraft · Arrancando Java… 6 s». Causa sin confirmar.
 - El nick exacto «Lean» no sale en Velocity (5 días). «Lean8002» sí entra a Kanto, pero sin pantallas SC y rechazando el pack: no consta que sea él.

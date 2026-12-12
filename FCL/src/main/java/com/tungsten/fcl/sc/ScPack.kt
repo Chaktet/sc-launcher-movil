@@ -474,7 +474,7 @@ object ScPack {
             val code = c.responseCode
             val anadir = desde > 0 && code == 206
             if (code != 200 && code != 206) throw java.io.IOException("HTTP $code")
-            java.io.FileOutputStream(part, anadir).use { out ->
+            java.io.FileOutputStream(part, anadir).buffered(128 * 1024).use { out ->
                 c.inputStream.use { input ->
                     val buf = ByteArray(64 * 1024)
                     var done = if (anadir) desde else 0L

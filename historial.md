@@ -1,5 +1,11 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-11 · Android 0.1.30 · pack installation
+- Estado actual · Released v0.1.30 code 31 from main a4177b14. Code matches local 9b903959. The public branch excludes local ticket notes.
+- Batch partial writes at 128 KiB and filter ZIP entries before collecting. No checksum or resume logic changed. Identical resumed data with three chunk sizes. At 16 KiB, 1495 writes became 187.
+- CI 48913521971 passed three signed builds and the emulator (35 checks). Verified public sc-app.json and SHA-256 plus sizes of all three APKs. No physical device or mobile game FPS measurement.
+- Cierre: cerrada
+
 ## 2026-12-11 · Codex · Local performance candidates for the next release <!-- perf-local-1112 -->
 - Estado actual · HOLD for next version by Felix. Separate local perf/pack-write branch from main 374f0eff, commit bc538a1f. No push or release.
 - Batch .part writes in 128 KiB buffers. JVM simulation with 16 KiB chunks reduced writes from 1495 to 187, exact bytes after resuming. No change to SHA-256 or range handling.

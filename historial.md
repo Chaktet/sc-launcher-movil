@@ -1,9 +1,44 @@
 # Historial · SC Launcher Móvil
 
 ## 2026-12-11 · Responsive visual preview
-Raised the physical hit area of Play and Repair after the WebView scales the original scene. Measured 48–52 CSS pixels in five browser viewports from 568×320 to 960×540. Native Android verification remains open.
-Local isolated branch. No deployment, background change or release.
-Cierre: queda abierta — Codex, native verification and visual sign-off.
+- Estado actual · Isolated visual branch on the 0.1.30 performance release. Play and Repair adapt to the scaled landscape touch area without changing the artwork.
+- Browser tests include 480×270 and 640×260. No native device attached. No release from this branch.
+- Cierre: queda abierta — Codex, physical touch verification.
+
+## 2026-12-11 · Codex · Local performance candidates for the next release <!-- perf-local-1112 -->
+- Estado actual · HOLD for next version by Felix. Separate local perf/pack-write branch from main 374f0eff, commit bc538a1f. No push or release.
+- Batch .part writes in 128 KiB buffers. JVM simulation with 16 KiB chunks reduced writes from 1495 to 187, exact bytes after resuming. No change to SHA-256 or range handling.
+- Mobile and Lite resource pack candidates reduce 97.36 to 94.14 MB and 25.61 to 24.47 MB. Android PRO uses desktop pack. No device connected. Public CI build deferred.
+Cierre: queda abierta — Codex, run CI and test interrupted downloads, RAM, startup and FPS on a phone after release hold is lifted.
+
+## 2026-12-04 22:55Z · Ticket #0180 (Lean, Kanto, móvil): «se queda en 100 % cargando», Jugar y Reparar no responden
+- Pedido: por qué puede pasar. Solo hay el texto del ticket y una captura de «Abriendo Minecraft · Arrancando Java… 6 s». Causa sin confirmar.
+- El nick exacto «Lean» no sale en Velocity (5 días). «Lean8002» sí entra a Kanto, pero sin pantallas SC y rechazando el pack: no consta que sea él.
+- Código: la pantalla de arranque no muestra %, así que el 100 % es la preparación de la app o la barra de carga de Minecraft (2-13 min en móviles).
+- Hallazgo (sin arreglar): `ScPack.playWhenReady` ignora «Reparar» sin avisar mientras corre la revisión en segundo plano (`running`/`enFondo`), y JUGAR espera a que acabe.
+- 2.ª captura: Huawei antiguo, app 0.1.29, renderizador Krypton Wrapper; «Informe para soporte» abre el menú Huawei Share (2 páginas) y no supo mandarlo por Discord. El zip queda en la caché de la app: solo sale compartiéndolo.
+- **Informe recibido** (`SC-informe-20261204-195410-970.zip`): Huawei JKM-LX3, Android 9, 2716 MB de RAM, Mali-G51, Lite 2.4.228-lite-r2, Xmx1180m, Krypton Wrapper.
+  La instalación acabó bien (12:46 de su hora, tras un corte de descarga). El juego carga 117 mods y empieza la recarga de recursos; el último intento
+  (19:29 de su hora) deja de escribir en «Dynamic model bakery initial baking finished» (19:31:00), sin atlas creados, sin error, crash report ni hs_err.
+- Causa probable (no demostrada): falta de memoria al cargar texturas; ya usa el modpack más ligero.
+- Cierre: queda abierta — Felix pasa a Lean la prueba (reiniciar, cerrar apps, esperar 10 min). Si se para igual, el móvil no llega con el Lite actual.
+
+## 2026-12-03 16:10Z · Optimización de los modpacks y plan de «Mods opcionales»
+- Jugadores vía Felix: el móvil «no tiene mods de optimización correctos», y piden poder añadir y quitar mods (salvo los obligatorios).
+- Modpacks: Móvil 2.4.206 y Lite llevan Enhanced Block Entities; al PRO r10 se le quitan visuality, sound-physics, fallingleaves, SubtleEffects y bobby (detalle en `E:/RESOURCE-MC/historial.md`). Verificado por Cloudflare; sin probar en un móvil real.
+- Mods opcionales: Felix eligió un catálogo elegido por nosotros, no subir .jar libres. Plan en `docs/PLAN-MODS-OPCIONALES.md` (catálogo = mods de cliente del PRO de PC, manifiesto `movil/mods-opcionales.json`, pantalla nueva con interruptores, se conservan al actualizar). Antes de hacerlo: lista final de mods (Felix) y concepto de la pantalla (Codex → Felix).
+- Cierre: queda abierta. Catálogo de mods opcionales pendiente del OK de Felix a la lista. Datos del jugador (perfil, modelo de móvil, síntoma, «Informe para soporte»): los pide Felix.
+
+## 2026-12-01 20:30Z · App 0.1.29 PUBLICADA: «le doy a Actualizar y no pasa nada» (helper JustNocu)
+- Sin log del móvil, causa exacta sin confirmar. Caminos mudos encontrados en `ScAppUpdate`: (a) una descarga automática por Wi-Fi
+  dejaba `busy` puesto y el botón no hacía nada; (b) comprobar el APK de 100 MB sin nada en pantalla; (c) la copia a la sesión del
+  instalador iba en el hilo de la UI (pantalla congelada); (d) si Android no abría su confirmación o no devolvía el estado, nada.
+- Arreglo (Felix «Blindar el actualizador»): diálogo «Actualización en marcha», progreso en cada paso, copia fuera de la UI,
+  vigilante de 20 s que abandona la sesión y abre la pantalla normal de instalar APK, y lo mismo si la confirmación no se abre.
+- Verificado: CI 46709227718 verde (incl. «a newer app… handed to Android's installer» y la vuelta tras matar el juego); etiqueta
+  v0.1.29 (run 46725543073: SC-47 intermitente 1 vez, relanzado → verde); `sc-app.json` = 0.1.29 (code 30); 3 APK por Cloudflare
+  con tamaño y sha256 = manifiesto. Al helper: instalar el APK a mano (solo ayuda desde la próxima actualización).
+- Cierre: cerrada (sin probar en móvil real; si vuelve a fallar, pedir «Informe para soporte» y modelo del móvil).
 
 ## 2026-12-01 16:30Z · App 0.1.28 PUBLICADA: pantalla negra al volver de otra app (reporte del helper JustNocu)
 - **Reporte:** jugando en el móvil, cambiar de app y volver deja la pantalla en negro sin respuesta; solo sirve cerrar la app.
@@ -72,7 +107,8 @@ Cierre: queda abierta — Codex, native verification and visual sign-off.
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
-- Local responsive preview under review. Production unchanged.
+- **01-12 · App 0.1.29 PUBLICADA** (code 30, commit a98a4ac4): actualizador blindado (cada paso visible, si Android no responde en
+  20 s abre su pantalla de instalación). Antes 0.1.28 (pantalla negra al volver de otra app). Sin móvil real.
 - **24-11 · Partículas de evolución (cobbleboost): CERRADA.** PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) publicados y verificados; novedad en el launcher; ramas `fix/cobbleboost-particulas*` subidas, sin fusionar.
 - **17-11 · Login Microsoft con nuestra app `b02d1916…` (aprobada por Mojang, cadena hasta `login_with_xbox` 200).**
   App **0.1.27** (code 28, commit 3d418390) **PUBLICADA** 18-11 ~02:40Z, APK OK por Cloudflare. Sin móvil real. PC sigue con Helios.

@@ -28,15 +28,20 @@ object ScMemoria {
     fun cabeMovil(c: Context) = tope(MemoryUtils.getTotalDeviceMemory(c)) >= necesidad(ScPack.PROFILE_LIGHT).minimo
 
     /** Heap in MB for the automatic mode. */
-    private fun automatica(c: Context, perfil: String): Int {
+    private fun automatica(c: Context, perfil: String, estado: JSONObject? = null): Int {
         val total = MemoryUtils.getTotalDeviceMemory(c)
         val n = necesidad(perfil)
         val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val info = ActivityManager.MemoryInfo()
         manager.getMemoryInfo(info)
-        return ScHeapBudget.choose(total, (info.availMem / 1048576L).toInt(),
-            (info.threshold / 1048576L).toInt(), info.lowMemory || manager.isLowRamDevice,
-            ScAuto.gama(c, probeGpu = false), n.minimo, n.ideal)
+        val available = (info.availMem / 1048576L).toInt()
+        val threshold = (info.threshold / 1048576L).toInt()
+        val tier = ScAuto.gama(c, probeGpu = false)
+        if (info.lowMemory || ScHeapBudget.headroom(available, threshold, tier) < n.minimo) {
+            estado?.put("aviso", "Queda poca memoria disponible. Cierra otras aplicaciones antes de jugar.")
+        }
+        return ScHeapBudget.choose(total, available, threshold, info.lowMemory || manager.isLowRamDevice,
+            tier, n.minimo, n.ideal)
     }
 
     /** Hook in FCLGameRepository.getLaunchOptions: the -Xmx in MB for [version], or -1 to keep FCL's own value. */
@@ -51,8 +56,9 @@ object ScMemoria {
         val perfil = ScPack.profile(c)
         val n = necesidad(perfil)
         val total = MemoryUtils.getTotalDeviceMemory(c)
-        val usada = if (vs.isAutoMemory) automatica(c, perfil) else vs.maxMemory
-        val o = JSONObject().put("usada", usada).put("necesaria", n.minimo)
+        val o = JSONObject()
+        val usada = if (vs.isAutoMemory) automatica(c, perfil, o) else vs.maxMemory
+        o.put("usada", usada).put("necesaria", n.minimo)
         if (usada < n.minimo) {
             o.put("aviso", when {
                 !vs.isAutoMemory && tope(total) >= n.minimo ->

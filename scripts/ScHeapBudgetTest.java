@@ -3,6 +3,10 @@ package com.tungsten.fcl.sc;
 public class ScHeapBudgetTest {
     public static void main(String[] args) {
         int cases = 0;
+        if (ScHeapBudget.headroom(1024, 512, "alta") >= 3072 ||
+                ScHeapBudget.headroom(4096, 512, "alta") != 3072 ||
+                ScHeapBudget.headroom(4096, 512, "baja") != 2816)
+            throw new AssertionError("Pressure warning threshold");
         for (int total : new int[]{2048, 3072, 4096, 6144, 8192, 16384}) {
             for (int minimum : new int[]{1024, 2048, 3072}) {
                 for (String tier : new String[]{"baja", "media", "alta"}) {

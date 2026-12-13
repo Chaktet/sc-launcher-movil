@@ -1,5 +1,12 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-13 · Automatic Android memory <!-- MC-ID: mc-1c7208b3-e9cc/ram/android #1 -->
+- Codex, feat/ram-adaptativa from ff310eb9, f080261d and 01189f8b. Keep for next release. No production APK. CI branch ci/ram-adaptativa at 1a11bc74 has the same code without unrelated local documents.
+- Limit extra heap by available memory, Android threshold and the CPU/GPU tier. Keep pack floor within device capacity. Warn under pressure. Manual heap and custom JVM arguments unchanged.
+- 2862 budget cases plus warning boundaries passed. Build 49168484443 passed for ARM, ARM64 and x86_64. Emulator launched the game with 2560 MiB. No physical phone test.
+- Checkstyle 49168484459 reports the same two pre-existing brace violations as 49072723577 in MinecraftInstanceTask and GameMenu. No new violations.
+- Cierre: cerrada
+
 ## 2026-12-13 · Automatic Android tiers
 - First launch used RAM alone. Keep previous manual choices and automatic low-memory fallbacks. Settings can restore automatic mode. New low-end installs start with 3 chunks, minimal particles and a 75% render scale target.
 - Resource reload OOM lowers the automatic pack on the next play with automatic heap. No heap limit changes.

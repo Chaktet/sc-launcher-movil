@@ -58,7 +58,12 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
     }
 
     @JavascriptInterface
-    fun estado(): String = onMain {
+    fun estado(): String {
+        ScAuto.perfilInicial(activity)
+        return estadoActual()
+    }
+
+    private fun estadoActual(): String = onMain {
         val o = JSONObject()
         Accounts.getSelectedAccount()?.let { a ->
             o.put("cuenta", JSONObject()
@@ -81,6 +86,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         o.put("renderer", s.renderer)
         o.put("idioma", LocaleUtils.getLanguage(activity))
         o.put("pack", ScPack.installedVersion(activity) ?: "")
+        o.put("perfilAuto", ScAuto.automatico(activity))
         o.put("perfil", ScPack.profile(activity))
         o.put("perfilInstalado", ScPack.installedProfile(activity))
         o.put("avisos", ScAvisos.activo(activity))
@@ -202,13 +208,13 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
 
     @JavascriptInterface
     fun ajuste(clave: String, valor: String) {
+        if (clave == "perfil") return ScAuto.elegirPerfil(activity, valor)
         main.post {
             val s = activeSetting()
             when (clave) {
                 "ram" -> valor.toIntOrNull()?.let { s.maxMemory = it.coerceIn(512, MemoryUtils.getTotalDeviceMemory(activity)) }
                 "ramAuto" -> s.isAutoMemory = valor == "1"
                 "renderer" -> if (RendererManager.rendererList.any { it.id == valor }) s.renderer = valor
-                "perfil" -> { ScPack.setProfile(activity, valor); ScAuto.perfilElegido(activity) }
                 "avisos" -> ScAvisos.setActivo(activity, valor == "1")
                 "eventos" -> ScRecordatorios.setActivo(activity, valor == "1")
                 "idioma" -> valor.toIntOrNull()?.let {

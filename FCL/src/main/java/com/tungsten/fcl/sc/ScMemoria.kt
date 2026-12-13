@@ -14,7 +14,7 @@ import java.io.File
  * emulator and Felix's S25 Ultra). Free memory says nothing about what the game needs, so automatic mode gives each
  * profile what its pack needs, capped by the TOTAL memory of the phone; a player's manual setting is kept as it is.
  *
- * Rule (MB): Móvil wants 3072 and needs at least 2048 (1.5 GB failed); Móvil PRO wants 4096 and needs 3072 (twice the
+ * Rule (MB): Móvil wants 3072 and needs at least 2048 (1.5 GB failed); PRO wants 4096 and needs 3072 (twice the
  * mods and the full 123 MB pack). Cap = min(total − 1536, 70 % of total): Android, the GPU driver and the JVM's own
  * native memory need the rest. The heap only grows when used (-Xms stays 512), so a high -Xmx costs nothing until the
  * game needs it. Below the minimum the page warns the player and suggests the light profile.
@@ -25,7 +25,7 @@ object ScMemoria {
 
     private class Necesidad(val minimo: Int, val ideal: Int)
 
-    // Móvil Lite loads about a quarter of the Pokémon models and animations of Móvil (no skins)
+    // SuperLite loads about a quarter of the Pokémon models and animations of Móvil (no skins)
     private fun necesidad(perfil: String) = when (perfil) {
         ScPack.PROFILE_PRO -> Necesidad(3072, 4096)
         ScPack.PROFILE_LITE -> Necesidad(1024, 2048)
@@ -63,11 +63,11 @@ object ScMemoria {
                     "Has puesto $usada MB de memoria y el modpack necesita al menos ${n.minimo} MB para cargar el pack " +
                         "de texturas. Activa «Automática» en Ajustes."
                 perfil == ScPack.PROFILE_PRO ->
-                    "Tu móvil tiene poca memoria para Móvil PRO: puede que el juego entre sin las texturas del servidor. " +
-                        "Te recomendamos el modpack Móvil (ligero) en Ajustes."
+                    "Tu móvil tiene poca memoria para PRO: puede que el juego entre sin las texturas del servidor. " +
+                        "Te recomendamos el modpack Lite en Ajustes."
                 perfil == ScPack.PROFILE_LIGHT ->
-                    "Tu móvil tiene poca memoria para el modpack Móvil: puede que el juego entre sin las texturas del " +
-                        "servidor. Te recomendamos Móvil Lite (sin skins de Pokémon) en Ajustes."
+                    "Tu móvil tiene poca memoria para el modpack Lite: puede que el juego entre sin las texturas del " +
+                        "servidor. Te recomendamos SuperLite (sin skins de Pokémon) en Ajustes."
                 else ->
                     "Tu móvil tiene poca memoria para el modpack: puede que el juego entre sin las texturas del servidor. " +
                         "Cierra las demás apps antes de jugar."
@@ -102,13 +102,11 @@ object ScMemoria {
             vs != null && !vs.isAutoMemory ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
                     "Activa «Memoria automática» en Ajustes o sube la memoria."
-            ScPack.installedProfile(c) == ScPack.PROFILE_PRO ->
-                "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
-                    "Cierra las demás apps antes de jugar o cambia al modpack Móvil (ligero) en Ajustes."
-            ScPack.installedProfile(c) == ScPack.PROFILE_LIGHT -> {
-                ScAuto.sinMemoria(c) // the next JUGAR installs Móvil Lite unless the player chose Móvil in Ajustes
-                "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
-                    "Al pulsar JUGAR se instalará el modpack Móvil Lite (sin skins de Pokémon), que necesita menos memoria."
+            ScPack.installedProfile(c) != ScPack.PROFILE_LITE -> {
+                val next = ScAuto.sinMemoria(c)
+                "Faltó memoria para cargar las texturas del servidor. " +
+                    if (next != null) "Al pulsar JUGAR se instalará $next."
+                    else "Elige un modpack más ligero en Ajustes o cierra otras apps antes de jugar."
             }
             else ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +

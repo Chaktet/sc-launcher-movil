@@ -65,39 +65,58 @@ object ScAuto {
     fun nota(c: Context): String = p(c).getString(K_NOTA, null).orEmpty().also { if (it.isNotEmpty()) p(c).edit().remove(K_NOTA).apply() }
     fun ponerNota(c: Context, texto: String) { p(c).edit().putString(K_NOTA, texto).apply() }
 
-    // ---- first install: profile and view distance from the phone's memory ----
+    private const val K_TIER = "auto_tier_v1"
 
-    /** Ajustes: the player picked a profile, so it is never changed for him again. */
-    fun perfilElegido(c: Context) { p(c).edit().putBoolean(K_ELEGIDO, true).apply() }
+    fun automatico(c: Context) = !p(c).getBoolean(K_ELEGIDO, false)
 
-    /**
-     * Before each install check: a phone that cannot give the game the memory the Móvil pack needs (or whose last game
-     * dropped the pack out of memory) plays Móvil Lite, unless the player chose a profile in Ajustes.
-     */
-    fun perfilPorMemoria(c: Context) {
-        if (p(c).getBoolean(K_ELEGIDO, false) || ScPack.profile(c) != ScPack.PROFILE_LIGHT) return
-        if (ScMemoria.cabeMovil(c) && !p(c).getBoolean(K_SIN_MEMORIA, false)) return
-        ScPack.setProfile(c, ScPack.PROFILE_LITE)
-        p(c).edit().remove(K_SIN_MEMORIA).apply()
-        ponerNota(c, "Tu móvil tiene poca memoria: usamos el modpack Móvil Lite (sin skins de Pokémon) para que veas todas " +
-            "las texturas del servidor. Puedes cambiarlo en Ajustes.")
+    @Synchronized
+    fun elegirPerfil(c: Context, valor: String) {
+        if (valor !in setOf("auto", ScPack.PROFILE_LITE, ScPack.PROFILE_LIGHT, ScPack.PROFILE_PRO)) return
+        val auto = valor == "auto"
+        p(c).edit().putBoolean(K_ELEGIDO, !auto).remove(K_SIN_MEMORIA).remove(K_TIER).apply()
+        if (auto) perfilInicial(c, true) else ScPack.setProfile(c, valor)
     }
 
-    /** ScMemoria: the last game dropped the pack because it ran out of memory. */
-    fun sinMemoria(c: Context) { p(c).edit().putBoolean(K_SIN_MEMORIA, true).apply() }
+    // Classify once. Keep automatic fallbacks across launches and respect earlier manual choices.
+    @Synchronized
+    fun perfilInicial(c: Context, reset: Boolean = false) {
+        val prefs = p(c)
+        if (!automatico(c) || prefs.getBoolean(K_TIER, false)) return
+        val keepLow = !reset && (ScPack.profile(c) == ScPack.PROFILE_LITE ||
+            prefs.getBoolean(K_SIN_MEMORIA, false) || nivel(c) >= 5)
+        val perfil = when {
+            keepLow || !ScMemoria.cabeMovil(c) -> ScPack.PROFILE_LITE
+            else -> when (gama(c)) {
+                "baja" -> ScPack.PROFILE_LITE
+                "alta" -> ScPack.PROFILE_PRO
+                else -> ScPack.PROFILE_LIGHT
+            }
+        }
+        ScPack.setProfile(c, perfil)
+        prefs.edit().putBoolean(K_TIER, true).remove(K_SIN_MEMORIA).apply()
+    }
 
-    /** Before the first install, when the player never chose a profile: strong phones get PRO. */
-    fun perfilInicial(c: Context) {
-        if (p(c).getBoolean(K_INICIAL, false) || ScPack.installedVersion(c) != null || p(c).contains("perfil")) return
-        val total = MemoryUtils.getTotalDeviceMemory(c)
-        ScPack.setProfile(c, if (total >= 11 * 1024) ScPack.PROFILE_PRO else ScPack.PROFILE_LIGHT)
+    @Synchronized
+    fun sinMemoria(c: Context): String? {
+        if (!automatico(c)) return null
+        val next = when (ScPack.installedProfile(c)) {
+            ScPack.PROFILE_PRO -> if (ScPack.profile(c) != ScPack.PROFILE_LITE) ScPack.PROFILE_LIGHT else ScPack.PROFILE_LITE
+            ScPack.PROFILE_LIGHT -> ScPack.PROFILE_LITE
+            else -> return null
+        }
+        ScPack.setProfile(c, next)
+        p(c).edit().putBoolean(K_TIER, true).remove(K_SIN_MEMORIA).apply()
+        return if (next == ScPack.PROFILE_LIGHT) "Lite" else "SuperLite (sin skins especiales)"
     }
 
     /** Right after the first install: a view distance this phone can carry (the pack ships 3). */
     fun ajustesIniciales(c: Context, opciones: File) {
         if (p(c).getBoolean(K_INICIAL, false)) return
-        val total = MemoryUtils.getTotalDeviceMemory(c)
-        val distancia = when { total >= 11 * 1024 -> 6; total >= 7 * 1024 -> 5; total >= 5 * 1024 -> 4; else -> 3 }
+        val distancia = when (gama(c)) {
+            "baja" -> { opcion(opciones, "particles", "2"); 3 }
+            "media" -> 4
+            else -> distanciaPorMemoria(c)
+        }
         opcion(opciones, "renderDistance", distancia.toString())
         p(c).edit().putBoolean(K_INICIAL, true).apply()
     }
@@ -111,7 +130,7 @@ object ScAuto {
      *  2 + view distance at most 4, simulation 5, no mipmaps
      *  3 + game resolution 75 % (FCL's window scale: the biggest FPS gain on a phone)
      *  4 + view distance 2, minimal particles, resolution 60 %
-     *  5 + the Móvil Lite modpack (when on Móvil and the player did not pick a profile himself)
+     *  5 + SuperLite on the next launch in automatic mode
      * The first JUGAR after this version starts at the level of the phone's class ([gama]).
      */
     fun antesDeJugar(c: Context, opciones: File) {
@@ -123,7 +142,7 @@ object ScAuto {
         }
         val pr = p(c)
         if (!pr.getBoolean(K_GAMA_HECHA, false)) {
-            val inicial = when (gama(c)) { "baja" -> 2; "media" -> 1; else -> 0 }
+            val inicial = when (gama(c)) { "baja" -> 3; "media" -> 1; else -> 0 }
             pr.edit().putBoolean(K_GAMA_HECHA, true).apply()
             if (inicial > nivel(c)) {
                 aplicarNivel(c, opciones, inicial)
@@ -140,7 +159,7 @@ object ScAuto {
             if (n >= NIVEL_MAX) return
             aplicarNivel(c, opciones, n + 1)
             ponerNota(c, (if (lento == "calor") "La última vez el móvil se calentó" else "La última vez el juego iba a tirones") +
-                (if (n + 1 == NIVEL_MAX && ScPack.profile(c) == ScPack.PROFILE_LITE) ": cambiamos al modpack Móvil Lite y bajamos los gráficos."
+                (if (nivel(c) == NIVEL_MAX) ". La próxima vez se instalará SuperLite."
                  else ": hemos bajado los gráficos un poco para que vaya más fluido."))
         } else if (bueno) {
             val buenas = pr.getInt(K_BUENAS, 0) + 1
@@ -168,7 +187,7 @@ object ScAuto {
         if (n >= 4) { dist(2); opcion(opciones, "particles", "2"); escala(c, 0.6) }
         var final = n
         if (n >= 5) {
-            if (ScPack.profile(c) == ScPack.PROFILE_LIGHT && !p(c).getBoolean(K_ELEGIDO, false)) ScPack.setProfile(c, ScPack.PROFILE_LITE)
+            if (ScPack.profile(c) != ScPack.PROFILE_LITE && automatico(c)) ScPack.setProfile(c, ScPack.PROFILE_LITE)
             else final = 4
         }
         p(c).edit().putInt(K_NIVEL, final).apply()
@@ -216,12 +235,12 @@ object ScAuto {
         val total = MemoryUtils.getTotalDeviceMemory(c)
         val nucleos = Runtime.getRuntime().availableProcessors()
         val g = gpu(c)
-        val gpuFloja = Regex("Mali-(4\\d\\d|T\\d+|G3\\d|G5[0-7])\\b|PowerVR|Adreno \\(TM\\) ([1-5]\\d\\d|6[01]\\d)\\b").containsMatchIn(g)
-        val gpuMedia = Regex("Mali-G(6\\d|7[0-6])\\b|Adreno \\(TM\\) 6[2-4]\\d\\b").containsMatchIn(g)
+        val gpuFloja = Regex("""Mali-(4\d\d|T\d+|G3\d|G5[0-7])(?!\d)|PowerVR|Adreno\s*(?:\(TM\)\s*)?([1-5]\d\d|6[01]\d)\b""", RegexOption.IGNORE_CASE).containsMatchIn(g)
+        val gpuAlta = Regex("""(?:Mali|Immortalis)-G(?:7[78]|[79]\d\d)\b|Adreno\s*(?:\(TM\)\s*)?(?:6[56]\d|7[3-9]\d|8\d\d)\b|Xclipse 9\d\d""", RegexOption.IGNORE_CASE).containsMatchIn(g)
         return when {
             total < 4608 || nucleos <= 4 || gpuFloja -> "baja"
-            total < 7168 || gpuMedia -> "media"
-            else -> "alta"
+            total >= 7168 && gpuAlta -> "alta"
+            else -> "media"
         }
     }
 

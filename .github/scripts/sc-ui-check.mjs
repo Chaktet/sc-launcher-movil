@@ -162,6 +162,23 @@ const esperaPack = async (version, minutos, nombre) => {
 await ev(`SC.debug('debug_no_launch', '1')`)
 await ev(`document.querySelector('[data-p=jugar]').click()`)
 await sleep(500)
+const elige = async (perfil) => {
+  await ev(`document.querySelector('[data-p=ajustes]').click()`)
+  await ev(`(() => { const s = document.getElementById('selPerfil'); s.value = '${perfil}'; s.dispatchEvent(new Event('change')) })()`)
+  await sleep(1500)
+  await ev(`document.getElementById('dlgSi').click()`)
+  await ev(`document.querySelector('[data-p=jugar]').click()`)
+  await sleep(500)
+}
+const profileState = async () => JSON.parse(await ev('SC.estado()'))
+const initial = await profileState()
+comprueba(initial.perfilAuto && ['lite', 'movil', 'pro'].includes(initial.perfil), 'automatic profile on first start')
+await elige('lite')
+comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'lite', 'manual SuperLite survives refresh')
+await elige('auto')
+comprueba((await profileState()).perfilAuto && (await profileState()).perfil === initial.perfil, 'automatic device choice restored')
+await elige('movil')
+comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'movil', 'manual Lite before installation')
 // SC_PACK_PRUEBA (workflow input pack_prueba): a not yet published mobile modpack manifest, installed instead of the
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
 const PACK_PRUEBA = process.env.SC_PACK_PRUEBA || ''
@@ -180,7 +197,7 @@ comprueba(run.length > 0, `instance folder exists: ${run}`)
 const mods = run ? adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWith('.jar')) : []
 comprueba(mods.some((m) => m.startsWith('Cobblemon-fabric-')), `instance has the mods (${mods.length} jars, Cobblemon included)`)
 comprueba(run && adb('ls', `'${run}/resourcepacks'`).includes('SC-Pack-Movil.zip'), 'instance has the mobile resource pack')
-comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Modpack Móvil ' + real.version.split('-')[0], 'home card shows the installed modpack version')
+comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Modpack Lite ' + real.version.split('-')[0], 'home card shows the installed modpack version')
 
 // player data must survive an update
 adb('sh', '-c', `"echo sc_ci_option:1 >> '${run}/options.txt'"`)
@@ -273,14 +290,6 @@ if (COMPLETA) {
 const PRO = 'https://descargas.servidorcobblemon.es/movil/sc-pack-pro.json'
 const pro = await (await fetch(PRO + '?t=' + Date.now())).json()
 const listaMods = () => adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWith('.jar'))
-const elige = async (perfil) => {
-  await ev(`document.querySelector('[data-p=ajustes]').click()`)
-  await ev(`(() => { const s = document.getElementById('selPerfil'); s.value = '${perfil}'; s.dispatchEvent(new Event('change')) })()`)
-  await sleep(1500)
-  await ev(`document.getElementById('dlgSi').click()`)
-  await ev(`document.querySelector('[data-p=jugar]').click()`)
-  await sleep(500)
-}
 await ev(`SC.debug('debug_no_launch', '1')`)
 await ev(`SC.debug('debug_manifest_pro_url', '${PRO}')`)
 await ev(`document.querySelector('[data-p=ajustes]').click()`)
@@ -309,7 +318,7 @@ comprueba((await teclaMapa()) === 'key_gui.xaero_open_map:key.keyboard.n', "PRO'
 // PRO keeps the PC SC-Pack.zip whole (Felix 27-10, movil_pro.js), not the phone pack
 const packsPro = adb('grep', 'resourcePacks', `'${run}/options.txt'`)
 comprueba(/file\/SC-Pack\.zip/.test(packsPro) && !/file\/SC-Pack-Movil\.zip/.test(packsPro), 'PRO uses the PC resource pack (SC-Pack.zip)')
-comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).startsWith('Modpack Móvil PRO'), 'home card shows Móvil PRO')
+comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).startsWith('Modpack PRO'), 'home card shows Móvil PRO')
 await elige('movil')
 const t4 = Date.now()
 await ev(`document.getElementById('btnJugar').click()`)

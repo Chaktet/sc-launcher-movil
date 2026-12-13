@@ -54,8 +54,8 @@
     $('avatarCabeza').hidden = false
     $('verBadge').textContent = 'v' + (estado.versionApp || '')
     $('verApp').textContent = estado.versionApp || ''
-    const nombrePerfil = (p) => p === 'pro' ? 'Móvil PRO' : p === 'lite' ? 'Móvil Lite' : 'Móvil'
-    $('perfilDetalle').textContent = !estado.pack ? 'Se instala al pulsar JUGAR'
+    const nombrePerfil = (p) => p === 'pro' ? 'PRO' : p === 'lite' ? 'SuperLite' : 'Lite'
+    $('perfilDetalle').textContent = !estado.pack ? nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR'
       : estado.perfil !== estado.perfilInstalado ? (nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR')
       : ('Modpack ' + nombrePerfil(estado.perfilInstalado) + ' ' + estado.pack.split('-')[0])
     pintarAjustes()
@@ -97,9 +97,9 @@
     if (!aviso || avisoMemoriaVisto) return SC.jugar()
     avisoMemoriaVisto = true
     if (estado.perfil === 'pro' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Móvil', () => { SC.ajuste('perfil', 'movil'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
+      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => { SC.ajuste('perfil', 'movil'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
     } else if (estado.perfil === 'movil' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => { SC.ajuste('perfil', 'lite'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
+      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar SuperLite', () => { SC.ajuste('perfil', 'lite'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
     } else {
       dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', () => SC.jugar())
     }
@@ -134,7 +134,7 @@
     for (const x of estado.renderers || []) { const o = document.createElement('option'); o.value = x.id; o.textContent = x.nombre; sel.appendChild(o) }
     sel.value = estado.renderer || ''
     $('selIdioma').value = String(estado.idioma || 12)
-    $('selPerfil').value = estado.perfil || 'movil'
+    $('selPerfil').value = estado.perfilAuto ? 'auto' : estado.perfil
     $('chkAvisos').checked = estado.avisos !== false
     $('chkEventos').checked = estado.eventos !== false
   }
@@ -150,11 +150,12 @@
     const v = $('selPerfil').value
     SC.ajuste('perfil', v)
     setTimeout(pintarCuenta, 150)
-    dialogo(v === 'pro' ? 'Móvil PRO' : v === 'lite' ? 'Móvil Lite' : 'Móvil',
-      (v === 'pro' ? 'Más mods y animaciones, como el PRO del ordenador. Pide un móvil potente y tarda más en cargar. '
-        : v === 'lite' ? 'Para móviles con poca memoria: las mismas texturas, objetos y menús del servidor, pero los Pokémon con skin se ven con su modelo normal. '
-        : 'El modpack ligero, el que mejor va en la mayoría de móviles. ') +
-      'Se instalará al pulsar JUGAR; tus ajustes, controles y opciones se conservan.', '', 'Entendido', null)
+    dialogo(v === 'auto' ? 'Automático' : v === 'pro' ? 'PRO' : v === 'lite' ? 'SuperLite' : 'Lite',
+      (v === 'auto' ? 'La app elige según la memoria, el procesador y la gráfica de tu móvil. '
+        : v === 'pro' ? 'Para móviles potentes. Incluye más mods y animaciones y tarda más en cargar. '
+        : v === 'lite' ? 'Para móviles básicos. Conservas los objetos y menús. Los Pokémon con skins especiales se ven con su aspecto normal. '
+        : 'Para móviles de gama media. Incluye las skins especiales con texturas más ligeras. ') +
+      'El cambio se aplica al pulsar JUGAR. Conservas tus ajustes y controles.', '', 'Entendido', null)
   }
 
   // ---- Dialog ----
@@ -367,7 +368,7 @@
   let cierreAlEntrar = ''
   try { cierreAlEntrar = SC.cierrePendiente ? SC.cierrePendiente() : ''; if (cierreAlEntrar) muestraCierre(JSON.parse(cierreAlEntrar)) } catch (e) {}
   // the last game ran out of memory and Minecraft dropped our pack: say so (once per game; a crash screen already says it)
-  try { const m = SC.packFallido ? SC.packFallido() : ''; if (m && !cierreAlEntrar) dialogo('Texturas sin cargar', JSON.parse(m).texto, '', 'Entendido', null) } catch (e) {}
+  try { const m = SC.packFallido ? SC.packFallido() : ''; if (m) pintarCuenta(); if (m && !cierreAlEntrar) dialogo('Texturas sin cargar', JSON.parse(m).texto, '', 'Entendido', null) } catch (e) {}
   // what the app corrected by itself since the last game (automatic repair, renderer, view distance, safe mode)
   function notaAuto() { try { const n = SC.notaAuto ? SC.notaAuto() : ''; if (n) { const i = n.indexOf('|'); dialogo(i > 0 ? n.slice(0, i) : 'Lo hemos arreglado solo', i > 0 ? n.slice(i + 1) : n, '', 'Entendido', null) } } catch (e) {} }
   notaAuto(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notaAuto() })

@@ -210,7 +210,6 @@ object ScPack {
         ui("Comprobando el modpack…", -1)
 
         ScAuto.perfilInicial(activity) // first install: the profile this phone can carry (only if never chosen)
-        ScAuto.perfilPorMemoria(activity) // a phone that cannot hold the Móvil pack plays Móvil Lite (unless chosen)
         val perfil = profile(activity)
         val debugUrl = debugPrefs(activity)?.getString(DEBUG_MANIFEST_KEYS.getValue(perfil), null)?.takeIf { it.isNotBlank() }
         val manifest = runCatching { fetchManifest(MANIFESTS.getValue(perfil), debugUrl) }.getOrElse {

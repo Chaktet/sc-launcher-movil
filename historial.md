@@ -1,5 +1,12 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-13 · Automatic Android tiers
+- First launch used RAM alone. Keep previous manual choices and automatic low-memory fallbacks. Settings can restore automatic mode. New low-end installs start with 3 chunks, minimal particles and a 75% render scale target.
+- Resource reload OOM lowers the automatic pack on the next play with automatic heap. No heap limit changes.
+- CI 49065483039 passed after retrying a Gradle dependency download. Manual choices, automatic reset and 21 minutes of PRO with resource reload verified. Release CI 49072723574 passed. All three public APK hashes and pack manifests checked.
+- 14 simulated tier cases. No physical device FPS benchmark.
+- Cierre: cerrada
+
 ## 2026-12-12 · Compact desktop and Android profiles
 - Estado actual · SC 3.3.108 signed 6e22da4de499, desktop 1.1.559. PRO unchanged content. Lite and SuperLite share 4be7e496e7 with all 56637 entries. Lite Bobby optional and off by default, existing choices retained.
 - Build both Lite profiles with herramientas/compact-profile.cjs from full PC, see profile 3408. Rebuild reproduced the public MD5. Two folded leather sheets preserve 1769472 pixels. 2155 cosmetics reduced, no newly empty images.
@@ -116,6 +123,7 @@ Cierre: queda abierta — Codex, run CI and test interrupted downloads, RAM, sta
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
+- Android 0.1.31 (32) from 580cf3f6. Automatic selection uses RAM, cores and GPU. SuperLite (lite), Lite (movil) and PRO (pro) keep the existing manifests. Manual selections take priority.
 - **01-12 · App 0.1.29 PUBLICADA** (code 30, commit a98a4ac4): actualizador blindado (cada paso visible, si Android no responde en
   20 s abre su pantalla de instalación). Antes 0.1.28 (pantalla negra al volver de otra app). Sin móvil real.
 - **24-11 · Partículas de evolución (cobbleboost): CERRADA.** PC (sc-memoria 1.9.1) y Móvil/Lite/PRO (1.8.1 → Móvil 2.4.88) publicados y verificados; novedad en el launcher; ramas `fix/cobbleboost-particulas*` subidas, sin fusionar.

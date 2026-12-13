@@ -1,5 +1,13 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-12 · Compact desktop and Android profiles
+- Estado actual · SC 3.3.108 signed 6e22da4de499, desktop 1.1.559. PRO unchanged content. Lite and SuperLite share 4be7e496e7 with all 56637 entries. Lite Bobby optional and off by default, existing choices retained.
+- Build both Lite profiles with herramientas/compact-profile.cjs from full PC, see profile 3408. Rebuild reproduced the public MD5. Two folded leather sheets preserve 1769472 pixels. 2155 cosmetics reduced, no newly empty images.
+- Android 2.4.426, Lite r3, PRO 1.1.559 r13. New installs use 50 FPS, existing choices retained. Only PRO uses compact PC resources. All three public downloads passed SHA256 and referenced packs passed SHA512.
+- Client joined with 3 GiB, NVIDIA, 4096 atlas. SC-91 expected for versioned test filename, actual reload confirmed. No integrated GPU or physical Android verification. No heap changes. Launcher notes published.
+- Cierre: cerrada
+
+
 ## 2026-12-11 · Android 0.1.30 · pack installation
 - Estado actual · Released v0.1.30 code 31 from main a4177b14. Code matches local 9b903959. The public branch excludes local ticket notes.
 - Batch partial writes at 128 KiB and filter ZIP entries before collecting. No checksum or resume logic changed. Identical resumed data with three chunk sizes. At 16 KiB, 1495 writes became 187.

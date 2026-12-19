@@ -757,13 +757,22 @@ object ScPack {
                     if (vs.serverIp != server) vs.serverIp = server
                     // the last game closed because of the graphics: try the next renderer (Felix 27-10, automatic)
                     MainActivity.getInstance()?.let { a ->
+                        val lista = com.mio.manager.RendererManager.rendererList
+                        // the last game drew its screens without letters (mod notice SC-89): always read, so the mark goes
+                        val sinLetras = ScLetras.consumir(a, profile.repository.getRunDirectory(INSTANCE), vs.renderer, lista.map { it.id })
                         if (ScAuto.consumirRender(a)) {
-                            val lista = com.mio.manager.RendererManager.rendererList
                             if (lista.size > 1) {
                                 val i = lista.indexOfFirst { it.id == vs.renderer }
                                 val otro = lista[(i + 1).mod(lista.size)]
                                 vs.renderer = otro.id
                                 ScAuto.ponerNota(a, "La última vez fallaron los gráficos: ahora probamos el modo «${otro.name}». Puedes cambiarlo en Ajustes.")
+                            }
+                        } else if (sinLetras == ScLetras.NINGUNO) {
+                            ScAuto.ponerNota(a, "El juego no consigue dibujar las letras con ningún modo gráfico de este móvil. Pulsa «Informe para soporte» en Ajustes y envíanoslo.")
+                        } else if (sinLetras != null) {
+                            lista.firstOrNull { it.id == sinLetras }?.let { otro ->
+                                vs.renderer = otro.id
+                                ScAuto.ponerNota(a, "La última vez el juego no dibujó las letras: ahora probamos el modo gráfico «${otro.name}». Puedes cambiarlo en Ajustes.")
                             }
                         }
                     }

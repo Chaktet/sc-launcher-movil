@@ -1,5 +1,6 @@
 package com.tungsten.fcl.sc
 
+import android.app.ActivityManager
 import android.content.Context
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.setting.VersionSetting
@@ -7,18 +8,7 @@ import com.tungsten.fclcore.util.platform.MemoryUtils
 import org.json.JSONObject
 import java.io.File
 
-/**
- * SC: the game's heap (-Xmx). FCL's «automatic» memory takes 80 % of the memory FREE at launch, which with other apps
- * open was ~1.5 GB: the resource reload of Cobblemon + our pack ran out of heap (OutOfMemoryError while parsing
- * Cobblemon's animations), Minecraft dropped every resource pack and the player played without SC-Pack (27-10, CI
- * emulator and Felix's S25 Ultra). Free memory says nothing about what the game needs, so automatic mode gives each
- * profile what its pack needs, capped by the TOTAL memory of the phone; a player's manual setting is kept as it is.
- *
- * Rule (MB): Móvil wants 3072 and needs at least 2048 (1.5 GB failed); PRO wants 4096 and needs 3072 (twice the
- * mods and the full 123 MB pack). Cap = min(total − 1536, 70 % of total): Android, the GPU driver and the JVM's own
- * native memory need the rest. The heap only grows when used (-Xms stays 512), so a high -Xmx costs nothing until the
- * game needs it. Below the minimum the page warns the player and suggests the light profile.
- */
+/** Size the optional heap above the pack minimum from current device headroom. */
 object ScMemoria {
     private const val PREFS = "sc"
     private const val KEY_LOG_VISTO = "pack_oom_log_visto"
@@ -32,15 +22,26 @@ object ScMemoria {
         else -> Necesidad(2048, 3072)
     }
 
-    private fun tope(total: Int) = minOf(total - 1536, total * 7 / 10).coerceAtLeast(512)
+    private fun tope(total: Int) = ScHeapBudget.capacity(total)
 
     /** Whether this phone can give the game the minimum heap the Móvil pack needs (3.5 GB of RAM or more). */
     fun cabeMovil(c: Context) = tope(MemoryUtils.getTotalDeviceMemory(c)) >= necesidad(ScPack.PROFILE_LIGHT).minimo
 
     /** Heap in MB for the automatic mode. */
-    private fun automatica(c: Context, perfil: String): Int {
+    private fun automatica(c: Context, perfil: String, estado: JSONObject? = null): Int {
         val total = MemoryUtils.getTotalDeviceMemory(c)
-        return minOf(necesidad(perfil).ideal, tope(total))
+        val n = necesidad(perfil)
+        val manager = c.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+        val info = ActivityManager.MemoryInfo()
+        manager.getMemoryInfo(info)
+        val available = (info.availMem / 1048576L).toInt()
+        val threshold = (info.threshold / 1048576L).toInt()
+        val tier = ScAuto.gama(c, probeGpu = false)
+        if (info.lowMemory || ScHeapBudget.headroom(available, threshold, tier) < n.minimo) {
+            estado?.put("aviso", "Queda poca memoria disponible. Cierra otras aplicaciones antes de jugar.")
+        }
+        return ScHeapBudget.choose(total, available, threshold, info.lowMemory || manager.isLowRamDevice,
+            tier, n.minimo, n.ideal)
     }
 
     /** Hook in FCLGameRepository.getLaunchOptions: the -Xmx in MB for [version], or -1 to keep FCL's own value. */
@@ -55,8 +56,9 @@ object ScMemoria {
         val perfil = ScPack.profile(c)
         val n = necesidad(perfil)
         val total = MemoryUtils.getTotalDeviceMemory(c)
-        val usada = if (vs.isAutoMemory) automatica(c, perfil) else vs.maxMemory
-        val o = JSONObject().put("usada", usada).put("necesaria", n.minimo)
+        val o = JSONObject()
+        val usada = if (vs.isAutoMemory) automatica(c, perfil, o) else vs.maxMemory
+        o.put("usada", usada).put("necesaria", n.minimo)
         if (usada < n.minimo) {
             o.put("aviso", when {
                 !vs.isAutoMemory && tope(total) >= n.minimo ->

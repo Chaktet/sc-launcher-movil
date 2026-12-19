@@ -231,10 +231,11 @@ object ScAuto {
      * «baja», «media» or «alta» from the memory, the CPU cores and the GPU (read once through an offscreen EGL context
      * and kept in the preferences). Weak GPUs: Mali-4xx/T/G31-G57, PowerVR, Adreno up to 61x.
      */
-    fun gama(c: Context): String {
+    @JvmOverloads
+    fun gama(c: Context, probeGpu: Boolean = true): String {
         val total = MemoryUtils.getTotalDeviceMemory(c)
         val nucleos = Runtime.getRuntime().availableProcessors()
-        val g = gpu(c)
+        val g = if (probeGpu) gpu(c) else p(c).getString(K_GPU, null).orEmpty()
         val gpuFloja = Regex("""Mali-(4\d\d|T\d+|G3\d|G5[0-7])(?!\d)|PowerVR|Adreno\s*(?:\(TM\)\s*)?([1-5]\d\d|6[01]\d)\b""", RegexOption.IGNORE_CASE).containsMatchIn(g)
         val gpuAlta = Regex("""(?:Mali|Immortalis)-G(?:7[78]|[79]\d\d)\b|Adreno\s*(?:\(TM\)\s*)?(?:6[56]\d|7[3-9]\d|8\d\d)\b|Xclipse 9\d\d""", RegexOption.IGNORE_CASE).containsMatchIn(g)
         return when {

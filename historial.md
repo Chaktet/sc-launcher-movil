@@ -1,5 +1,20 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-19 · App 0.1.32 PUBLICADA: otro renderizador si el juego no dibuja letras + memoria automática
+- Pedido (Felix): un jugador de móvil ve el inicio de sesión del juego sin ninguna letra (marcos e iconos sí); reinstalar no lo arregla.
+  «¿No podemos automatizar el renderizador según su teléfono?» → «Constrúyelo ya»; en la 0.1.32 también `ram-adaptativa` («Letras + memoria automática»).
+- Causa del caso: sin confirmar (no hay informe). La app ya cambiaba de renderizador tras un cierre por gráficos (`ScAuto`), pero aquí el juego no se cierra.
+- Cambio: `ScLetras` (17f0d5ba). El mod sc-avisos-cliente 1.10.0 deja `.sc-sin-letras` en la carpeta del juego cuando no lee ni un píxel de texto
+  (aviso SC-89); antes de JUGAR `ScPack.selectAndConfigure` la borra y pasa al siguiente renderizador que aún no falló así, con nota en el inicio;
+  si todos fallaron, pide el informe. Una partida que cierra bien sin marca limpia la lista. Fusionada `ci/ram-adaptativa` (1a11bc74). Versión 0.1.32 (33), 618170cd, etiqueta `v0.1.32`.
+- Verificado: run 50507143971 de la rama verde (3 APK + emulador); run 50510734882 de la etiqueta verde al relanzar (arm64 falló una vez al bajar
+  el plugin de Android de Gradle, fallo de red); release con 3 APK; `sc-app.json` 0.1.32 (33) y los 3 APK por Cloudflare con tamaño y sha256 =
+  manifiesto (`herramientas/comprueba-app-movil.mjs 0.1.32` → APP OK). Móvil 2.4.484, Lite r3 y PRO r13 llevan el mod 1.10.0. Novedad `2026-12-19-launcher-0.1.32`.
+- Sin comprobar: `ScLetrasTest` no corre en el CI (solo compila la app); el camino marca → cambio de renderizador no se ha ejercitado en el emulador
+  ni en un teléfono real; tampoco que cambiar de renderizador arregle al jugador del caso.
+- Reproducción: en PC, mod con `-Dsc.avisos.letras.prueba=vacio` → marca creada (sc-avisos-cliente/historial.md) · Caso: no aplica (causa sin confirmar) · Hermanos: ninguno
+Cierre: queda abierta — Claude/Felix: mirar los SC-89 que lleguen (campo `g` = gráfica) y si el jugador del caso recupera las letras con la 0.1.32.
+
 ## 2026-12-13 · Automatic Android memory <!-- MC-ID: mc-1c7208b3-e9cc/ram/android #1 -->
 - Codex, feat/ram-adaptativa from ff310eb9, f080261d and 01189f8b. Keep for next release. No production APK. CI branch ci/ram-adaptativa at 1a11bc74 has the same code without unrelated local documents.
 - Limit extra heap by available memory, Android threshold and the CPU/GPU tier. Keep pack floor within device capacity. Warn under pressure. Manual heap and custom JVM arguments unchanged.
@@ -130,6 +145,7 @@ Cierre: queda abierta — Codex, run CI and test interrupted downloads, RAM, sta
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
+- **19-12 · App 0.1.32 (33) PUBLICADA** (618170cd): cambia de renderizador cuando el juego no dibujó letras (marca del mod sc-avisos-cliente 1.10.0, SC-89) y lleva la memoria automática de `ram-adaptativa`. Sin móvil real. Abierto: mirar los SC-89.
 - Android 0.1.31 (32) from 580cf3f6. Automatic selection uses RAM, cores and GPU. SuperLite (lite), Lite (movil) and PRO (pro) keep the existing manifests. Manual selections take priority.
 - **01-12 · App 0.1.29 PUBLICADA** (code 30, commit a98a4ac4): actualizador blindado (cada paso visible, si Android no responde en
   20 s abre su pantalla de instalación). Antes 0.1.28 (pantalla negra al volver de otra app). Sin móvil real.

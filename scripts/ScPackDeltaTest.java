@@ -41,9 +41,11 @@ public final class ScPackDeltaTest {
         }
     }
 
-    static void withJar(File file, File jar, int version) throws IOException {
+    static void withJar(File file, File jar, int version, String... assets) throws IOException {
         try (var z = new ZipOutputStream(new FileOutputStream(file))) {
-            var data = new byte[1200000];
+            // Keep the outer transfer within the 78% ceiling even if both archives
+            // need replacement and neither nested optimization is available.
+            var data = new byte[1200000 * (1 + assets.length)];
             new java.util.Random(46).nextBytes(data);
             var entry = new ZipEntry("overrides/shared.bin");
             entry.setTime(1700000000000L);
@@ -61,6 +63,16 @@ public final class ScPackDeltaTest {
             z.putNextEntry(entry);
             z.write(data);
             z.closeEntry();
+            for (String name : assets) {
+                var ui = new ZipEntry("overrides/resourcepacks/" + name);
+                ui.setTime(1700000000000L);
+                ui.setCrc(crc.getValue());
+                ui.setMethod(ZipEntry.STORED);
+                ui.setSize(data.length);
+                z.putNextEntry(ui);
+                z.write(data);
+                z.closeEntry();
+            }
         }
     }
 
@@ -88,10 +100,13 @@ public final class ScPackDeltaTest {
                     bytes[0]+=n;
                     count-=n;
                 }
-            }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); }, menu.length == 0 ? null : menu[0]);
-            if(calls[0]>(menu.length == 0 ? 20 : 42) || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
+            }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); },
+                    menu.length == 0 ? null : menu[0], menu.length < 2 ? null : menu[1]);
+            if(calls[0] > 20 + menu.length * 22 || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
                 throw new AssertionError(test);
             if (test.equals("menu") && size >= 600000) throw new AssertionError("Menu downloaded in full");
+            if (test.startsWith("interface") && size >= 1200000) throw new AssertionError("Interface downloaded in full");
+            if (test.startsWith("ignore") && size < 3000000) throw new AssertionError("Unexpected interface reuse");
             Files.delete(tmp.toPath());
             System.out.println(test+" bytes="+size+" full="+next.length()+" calls="+calls[0]);
         } catch(IOException | CancellationException e) {
@@ -117,6 +132,23 @@ public final class ScPackDeltaTest {
             exercise(outerA, outerB, root, "missing", root.resolve("gone.jar").toFile());
             exercise(outerA, outerB, root, "error-corrupt", a);
             exercise(outerA, outerB, root, "error-cancel", a);
+            String normal = "Cobblemon Interface Modded v1.9.4.zip", pro = "Cobblemon Interface v1.6.0.zip";
+            File ui = root.resolve(normal).toFile(), uiPro = root.resolve(pro).toFile();
+            Files.copy(a.toPath(), ui.toPath());
+            Files.copy(a.toPath(), uiPro.toPath());
+            withJar(outerA, a, 34, normal); withJar(outerB, b, 35, normal);
+            exercise(outerA, outerB, root, "interface", a, ui);
+            exercise(outerA, outerB, root, "ignore-mismatch", a, uiPro);
+            exercise(outerA, outerB, root, "error-corrupt", a, ui);
+            exercise(outerA, outerB, root, "error-cancel", a, ui);
+            withJar(outerB, b, 35, pro);
+            exercise(outerA, outerB, root, "interface-pro", a, uiPro);
+            Files.delete(uiPro.toPath());
+            exercise(outerA, outerB, root, "ignore-missing", a, uiPro);
+            withJar(outerB, b, 35, "../" + normal);
+            exercise(outerA, outerB, root, "ignore-unknown", a, ui);
+            if (Files.mismatch(a.toPath(), ui.toPath()) != -1) throw new AssertionError("Modified installed UI");
+            Files.delete(ui.toPath());
             Files.delete(outerA.toPath()); Files.delete(outerB.toPath());
             scattered(a, 3); scattered(b, 4);
             exercise(a, b, root, "scattered");

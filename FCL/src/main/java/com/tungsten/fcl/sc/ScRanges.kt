@@ -12,7 +12,7 @@ import java.util.logging.Level
 internal object ScRanges {
     fun assemble(old: File, tmp: File, address: String, length: Long, hash: String,
                  cancelled: () -> Unit, connection: (HttpURLConnection?) -> Unit,
-                 installedMenu: File? = null): Boolean {
+                 installedMenu: File? = null, installedUi: File? = null): Boolean {
         if (!old.isFile || length !in 1_048_577L..1_073_741_824L || tmp.exists()) return false
         return try {
             val url = URL(address)
@@ -28,7 +28,7 @@ internal object ScRanges {
                     connection(null)
                     request.disconnect()
                 }
-            }, { cancelled() }, installedMenu)
+            }, { cancelled() }, installedMenu, installedUi)
             Logging.LOG.log(Level.INFO, "SC incremental: $bytes of $length bytes verified")
             true
         } catch (e: Exception) {

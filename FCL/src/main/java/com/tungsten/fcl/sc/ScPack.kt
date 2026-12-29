@@ -469,6 +469,14 @@ object ScPack {
             ?.takeIf { it.isFile && it.canonicalFile == it.absoluteFile }
     }.getOrNull()
 
+    private fun installedUi(runDir: File?): File? = runCatching {
+        val packs = File(runDir?.canonicalFile ?: return null, "resourcepacks")
+        if (packs.canonicalFile != packs.absoluteFile) return null
+        listOf("Cobblemon Interface Modded v1.9.4.zip", "Cobblemon Interface v1.6.0.zip")
+            .map { File(packs, it) }
+            .singleOrNull { it.canonicalFile == it.absoluteFile && it.isFile && it.length() >= 1_048_576L }
+    }.getOrNull()
+
     private fun download(m: Manifest, runDir: File? = null, silencioso: Boolean = false): File {
         val dir = File(FCLPath.CACHE_DIR).apply { mkdirs() }
         val target = File(dir, "sc-pack-${m.version}.mrpack")
@@ -496,7 +504,7 @@ object ScPack {
                 tmp.delete()
                 if (!silencioso) ui("Reutilizando archivos del móvil…", -1)
                 if (ScRanges.assemble(previous, tmp, m.url, m.size, m.sha256, ::siCancelado,
-                        { conexionActual = it }, installedMenu(runDir))) {
+                        { conexionActual = it }, installedMenu(runDir), installedUi(runDir))) {
                     siCancelado()
                     if (tmp.renameTo(target)) return target
                     tmp.delete()

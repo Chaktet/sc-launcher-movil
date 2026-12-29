@@ -23,6 +23,7 @@ public final class ScPackDelta {
     private static final int MAX_DIRECTORY = 12 * 1024 * 1024;
     private static final int MAX_RECORDS = 120_000;
     private static final int MAX_RANGES = 18;
+    private static final int MAX_NESTED_SIZE = 160 * 1024 * 1024;
     private static final int FOOTER = 98; // classic EOCD with optional fixed Zip64 footer, no comment
 
     private ScPackDelta() {}
@@ -48,6 +49,8 @@ public final class ScPackDelta {
         final int[] offsets, lengths;
         final long[] keys;
         int menuIndex = -1, menuHeader, menuSize;
+        int uiIndex = -1, uiHeader, uiSize;
+        String uiName;
 
         Records(byte[] tail, int base) throws IOException {
             ByteBuffer b = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
@@ -78,13 +81,22 @@ public final class ScPackDelta {
                 int nameSize = nameEnd - p - 46;
                 if (b.getShort(p + 10) == 0 && (b.getShort(p + 8) & 9) == 0
                         && nameSize >= 36 && nameSize <= 80 && tail[p + 46] == 'o'
-                        && b.getInt(p + 20) == b.getInt(p + 24)
-                        && new String(tail, p + 46, nameSize, java.nio.charset.StandardCharsets.US_ASCII)
-                            .matches("overrides/mods/sc-menus-cliente-[0-9]+[.][0-9]+[.][0-9]+[.]jar")) {
-                    check(menuIndex == -1);
-                    menuIndex = i;
-                    menuHeader = 30 + nameSize;
-                    menuSize = b.getInt(p + 24);
+                        && b.getInt(p + 20) == b.getInt(p + 24) && b.getInt(p + 24) >= 1024 * 1024) {
+                    String name = new String(tail, p + 46, nameSize, java.nio.charset.StandardCharsets.US_ASCII);
+                    if (name.matches("overrides/mods/sc-menus-cliente-[0-9]+[.][0-9]+[.][0-9]+[.]jar")) {
+                        check(menuIndex == -1);
+                        menuIndex = i;
+                        menuHeader = 30 + nameSize;
+                        menuSize = b.getInt(p + 24);
+                    } else if (name.equals("overrides/resourcepacks/Cobblemon Interface Modded v1.9.4.zip")
+                            || name.equals("overrides/resourcepacks/Cobblemon Interface v1.6.0.zip")) {
+                        // PRO also has an empty placeholder for Modded, skipped by the size test.
+                        check(uiIndex == -1);
+                        uiIndex = i;
+                        uiHeader = 30 + nameSize;
+                        uiSize = b.getInt(p + 24);
+                        uiName = name.substring("overrides/resourcepacks/".length());
+                    }
                 }
                 int start = b.getInt(p + 42);
                 check(start < base && (i == 0 ? start == 0 : start > offsets[i-1]));
@@ -199,23 +211,27 @@ public final class ScPackDelta {
         return reuse;
     }
 
-    // One nested file, never arbitrary recursive archives. A stored menu mod is a ZIP
-    // with its own central directory. The signed outer digest verifies every byte.
+    // At most one level: a stored menu mod and an interface pack. Only files
+    // supplied by the launcher are read. No archive name becomes a filesystem path.
     private static void writeRecords(RandomAccessFile source, Records next, int[] reuse, Source remote,
-                                     OutputStream out, byte[] block, Runnable cancel, File installedMenu) throws IOException {
+                                     OutputStream out, byte[] block, Runnable cancel,
+                                     File installedMenu, File installedUi) throws IOException {
         int menu = installedMenu == null ? -1 : next.menuIndex;
+        int ui = installedUi != null && installedUi.getName().equals(next.uiName) ? next.uiIndex : -1;
         for (int i = 0; i < reuse.length;) {
             cancel.run();
             int first = i++;
             int count = next.lengths[first];
-            if (first == menu && reuse[first] < 0) {
+            if ((first == menu || first == ui) && reuse[first] < 0) {
                 int start = next.offsets[first];
-                int length = next.menuSize;
-                int header = count - length;
-                if (header == next.menuHeader && length >= 1024 * 1024 && length <= 128 * 1024 * 1024
-                        && writeMenu(installedMenu, remote, start, header, length, out, block, cancel)) continue;
+                int length = first == menu ? next.menuSize : next.uiSize;
+                int header = first == menu ? next.menuHeader : next.uiHeader;
+                File installed = first == menu ? installedMenu : installedUi;
+                if (count - length == header && length <= MAX_NESTED_SIZE
+                        && writeNested(installed, remote, start, header, length, out, block, cancel)) continue;
             }
-            while (i < reuse.length && i != menu && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
+            while (i < reuse.length && i != menu && i != ui
+                    && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
                 count += next.lengths[i++];
             if (reuse[first] < 0) {
                 remote.read(next.offsets[first], count, out);
@@ -232,31 +248,31 @@ public final class ScPackDelta {
         }
     }
 
-    private static boolean writeMenu(File file, Source remote, int start, int header, int length,
+    private static boolean writeNested(File file, Source remote, int start, int header, int length,
                                      OutputStream out, byte[] block, Runnable cancel) throws IOException {
         boolean started = false;
         try (RandomAccessFile local = new RandomAccessFile(file, "r")) {
-            if (local.length() > 128 * 1024 * 1024) return false;
+            if (local.length() > MAX_NESTED_SIZE) return false;
             Records old = Records.local(local);
-            Source jar = (pos, n, sink) -> {
+            Source member = (pos, n, sink) -> {
                 check(pos >= 0 && n > 0 && pos <= length - n);
                 remote.read(start + header + pos, n, sink);
             };
             cancel.run();
-            int offset = directoryOffset(bytes(jar, length - FOOTER, FOOTER), length);
+            int offset = directoryOffset(bytes(member, length - FOOTER, FOOTER), length);
             check(length - offset <= 2 * 1024 * 1024);
-            byte[] tail = bytes(jar, offset, length - offset);
+            byte[] tail = bytes(member, offset, length - offset);
             Records next = new Records(tail, offset);
             int[] reuse = plan(next, old, length, offset);
             cancel.run();
             started = true;
             remote.read(start, header, out);
-            writeRecords(local, next, reuse, jar, out, block, cancel, null);
+            writeRecords(local, next, reuse, member, out, block, cancel, null, null);
             out.write(tail);
             return true;
         } catch (IOException e) {
             cancel.run();
-            // An absent or incompatible jar must not force a full pack transfer.
+            // An absent or incompatible archive must not force a full pack transfer.
             if (!started) return false;
             throw e;
         }
@@ -270,6 +286,11 @@ public final class ScPackDelta {
 
     public static long build(File base, File dest, long expectedSize, String expectedHex,
                              Source upstream, Runnable checkCancellation, File installedMenu) throws IOException {
+        return build(base, dest, expectedSize, expectedHex, upstream, checkCancellation, installedMenu, null);
+    }
+
+    public static long build(File base, File dest, long expectedSize, String expectedHex,
+                             Source upstream, Runnable checkCancellation, File installedMenu, File installedUi) throws IOException {
         long[] transferred = {0};
         Source remote = (offset, size, out) -> {
             upstream.read(offset, size, out);
@@ -297,7 +318,7 @@ public final class ScPackDelta {
             try {
                 try (var out = new DigestOutputStream(new BufferedOutputStream(new FileOutputStream(dest), 128 * 1024), digest)) {
                     byte[] block = new byte[128 * 1024];
-                    writeRecords(source, next, reuse, remote, out, block, checkCancellation, installedMenu);
+                    writeRecords(source, next, reuse, remote, out, block, checkCancellation, installedMenu, installedUi);
                     out.write(tail);
                 }
                 checkCancellation.run();

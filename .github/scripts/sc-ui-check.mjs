@@ -74,6 +74,8 @@ if (process.argv.includes('--revoked')) {
     const readConfig = expression => execFileSync('adb', ['exec-out',
       `cd '${root}/config' && ${expression}`], { maxBuffer: 16 * 1024 * 1024, timeout: 120000 })
     const state = JSON.parse(readConfig('cat sc-menus-cliente/estado.json'))
+    const stamp = () => readConfig('cat sc-menus-cliente/rapido.txt 2>/dev/null || true').toString().trim()
+    const beforeStamp = stamp()
     const hashes = readConfig('cd fancymenu && find . -type f -print0 | xargs -0 sha256sum')
     const actual = new Map(hashes.toString().split(/\r?\n/).flatMap(row => {
       const m = row.match(/^([a-fA-F0-9]{64})\s+[*]?[.][/](.+)$/)
@@ -82,6 +84,7 @@ if (process.argv.includes('--revoked')) {
     const mismatches = state.managed.filter(path => actual.get(path) !== state.cache[path]?.[2])
     writeFileSync('evidence/menus-before-reopen.json', JSON.stringify({
       version: state.version, serial: state.serial, managed: state.managed.length,
+      stamp: beforeStamp, cached: Object.keys(state.cache).length, deviceTime: adb('date', '+%s'),
       found: actual.size, changed: mismatches.slice(0, 40).map(path => ({
         path, expected: state.cache[path], actual: actual.get(path) ?? null
       }))
@@ -102,6 +105,17 @@ if (process.argv.includes('--revoked')) {
       if (!current || current === before) continue
       line = adb('sh', '-c', `"grep -F 'SC Menus] screens v' ${latest} 2>/dev/null | tail -1 || true"`)
       if (line) break
+    }
+    if (line) {
+      const next = JSON.parse(readConfig('cat sc-menus-cliente/estado.json'))
+      const touched = state.managed.filter(path => state.cache[path]?.[1] !== next.cache[path]?.[1])
+      writeFileSync('evidence/menus-after-reopen.json', JSON.stringify({
+        version: next.version, serial: next.serial, managed: next.managed.length, cached: Object.keys(next.cache).length,
+        stamp: stamp(), deviceTime: adb('date', '+%s'), modified: touched.length,
+        examples: touched.slice(0, 40).map(path => ({
+          path, before: state.cache[path], after: next.cache[path]
+        }))
+      }, null, 2))
     }
     const fast = /screens v\d+ up to date \(quick check: \d+ sampled, \d+ directories, .*\d+ files listed, checked in /.test(line)
     const result = (fast ? 'OK' : 'FAIL') + ' second start after microphone revocation: ' + (line || 'no new sync result')

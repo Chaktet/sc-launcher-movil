@@ -350,11 +350,18 @@ await sleep(500)
 const elige = async (perfil) => {
   await ev(`document.querySelector('[data-p=ajustes]').click()`)
   const auto = perfil === 'auto'
+  const previous = await profileState()
   await ev(`(() => {
     const toggle = document.getElementById('perfilAuto')
     if (toggle.checked !== ${auto}) toggle.click()
   })()`)
   if (!auto) {
+    if (previous.perfilAuto) {
+      const locked = await profileState()
+      comprueba(!locked.perfilAuto && locked.perfil === previous.perfil &&
+        await ev("document.getElementById('selPerfil').value") === previous.perfil,
+      'switching off automatic tuning preserves the current effective priority')
+    }
     await ev(`(() => {
       const s = document.getElementById('selPerfil')
       if (s.closest('[hidden]')) throw new Error('Manual priority is still hidden')

@@ -161,6 +161,7 @@
   const normaliza = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
   function filtrar() {
     const keys = normaliza($('buscar').value.trim()).split(/\s+/)
+    $('ajustesRejilla').scrollTop = 0
     let count = 0
     document.querySelectorAll('#ajustesRejilla .ajCol').forEach((column) => {
       let visible = false
@@ -280,6 +281,7 @@
     // Lock the current effective choice, including any automatic fallback.
     SC.ajuste('perfil', auto ? 'auto' : leerEstado().perfil)
     pintarCuenta()
+    if (!auto && !estado.perfilAuto) $('prioridad').scrollIntoView({ block: 'nearest' })
     if (auto && estado.perfilAuto) {
       dialogo('Ajuste automático', 'El juego se adapta a tu móvil. Si ya está instalado, se conservan sus funciones. Los cambios se aplican al pulsar JUGAR.', '', 'Entendido', null)
     }

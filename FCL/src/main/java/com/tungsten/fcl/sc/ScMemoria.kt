@@ -106,8 +106,12 @@ object ScMemoria {
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
                     "Activa «Memoria automática» en Ajustes o sube la memoria."
             ScPack.installedProfile(c) != ScPack.PROFILE_LITE -> {
-                "Faltó memoria para cargar las texturas. Cierra otras aplicaciones antes de jugar. " +
-                    "Para ahorrar memoria, desactiva el ajuste automático en Ajustes y elige «Ahorrar memoria»."
+                val action = if (ScAuto.automatico(c)) {
+                    "En Ajustes, desactiva «Ajuste automático» y elige «Ahorrar memoria»."
+                } else {
+                    "En Ajustes, cambia la prioridad a «Ahorrar memoria»."
+                }
+                "Faltó memoria para cargar las texturas. Cierra otras aplicaciones antes de jugar. $action"
             }
             else ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +

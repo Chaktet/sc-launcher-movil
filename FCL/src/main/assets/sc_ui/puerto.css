@@ -176,6 +176,10 @@ figcaption { margin-top:6px; line-height:1.35 }
 #buscar { width:min(65%,350px); min-height:44px; background:#0b223e; clip-path:none; border-radius:8px }
 .ajCol { min-width:0; padding:10px 12px; font:500 15px/1.22 var(--pk-font-body) }
 .ajCol [data-tags] { padding:2px 0 }
+@media (max-width: 619px) {
+  #ajustesRejilla { grid-template-columns:minmax(0,1fr); grid-auto-rows:max-content }
+  #ajustesRejilla .ajCol { overflow:visible }
+}
 .ajCol .ajCheck,.ajCol .campo,.ajCol .btn,.help .btn { min-height:44px }
 .ajCol .ajCheck { font-size:14px }
 .ajCol #btnAvanzado { padding:4px 8px }

@@ -155,17 +155,28 @@ public class RuntimeUtils {
                 String relative = src.equals(root) ? new File(src).getName() : src.substring(root.length() + 1);
                 listener.onUpdate(relative + " (" + done.incrementAndGet() + "/" + total + ")");
             }
-            File outFile = new File(dest);
-            InputStream is = context.getAssets().open(src);
-            FileOutputStream fos = new FileOutputStream(outFile);
-            byte[] buffer = new byte[1024];
-            int byteCount;
-            while ((byteCount = is.read(buffer)) != -1) {
-                fos.write(buffer, 0, byteCount);
+            String shared = ".sc-shared";
+            if (src.endsWith(shared)) {
+                // Only resolve the two aliases emitted by the split-APK builder. Never
+                // interpret asset contents as a destination or a filesystem path.
+                if (!dest.endsWith(shared)) throw new IOException("Unexpected shared asset target");
+                if (src.matches("app_runtime/lwjgl/3\\.4\\.1/natives/[a-zA-Z0-9_-]+/libshaderc\\.so\\.sc-shared")) {
+                    src = src.replace("/3.4.1/", "/3.3.3/");
+                } else if (src.matches("app_runtime/jna/5\\.18\\.0/natives/[a-zA-Z0-9_-]+/libjnidispatch\\.so\\.sc-shared")) {
+                    src = src.replace("/5.18.0/", "/5.17.0/");
+                } else {
+                    throw new IOException("Unknown shared native");
+                }
+                src = src.substring(0, src.length() - shared.length());
+                dest = dest.substring(0, dest.length() - shared.length());
             }
-            fos.flush();
-            is.close();
-            fos.close();
+            try (InputStream is = context.getAssets().open(src); FileOutputStream fos = new FileOutputStream(dest)) {
+                byte[] buffer = new byte[32768];
+                int byteCount;
+                while ((byteCount = is.read(buffer)) != -1) {
+                    fos.write(buffer, 0, byteCount);
+                }
+            }
         }
     }
 

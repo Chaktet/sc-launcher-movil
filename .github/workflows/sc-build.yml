@@ -97,6 +97,7 @@ jobs:
           for apk in FCL/build/outputs/apk/*/*.apk; do
             echo "== $apk ($(du -h "$apk" | cut -f1))"
             "$BT/aapt2" dump badging "$apk" | grep -E "^package:" || true
+            python3 .github/scripts/sc-native-assets.py "$apk"
             if "$BT/apksigner" verify --print-certs "$apk" > certs.txt 2>&1; then
               grep -i "SHA-256" certs.txt
               case "$apk" in

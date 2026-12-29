@@ -1,6 +1,7 @@
 import com.android.build.api.variant.FilterConfiguration.FilterType.ABI
 import com.android.build.gradle.tasks.MergeSourceSetFolders
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.nio.file.Files
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Properties
@@ -80,8 +81,8 @@ android {
         targetSdk = libs.versions.targetSdk.get().toInt()
         // SC: our own version line (FCL base: 1.3.4.2). Bump both on every published APK; the app updater compares versionCode.
         // -PscVersionCode / -PscVersionName only for CI's test update APK (a "newer" copy of the debug build)
-        versionCode = (project.findProperty("scVersionCode") as String?)?.toInt() ?: 33
-        versionName = (project.findProperty("scVersionName") as String?) ?: "0.1.32"
+        versionCode = (project.findProperty("scVersionCode") as String?)?.toInt() ?: 34
+        versionName = (project.findProperty("scVersionName") as String?) ?: "0.1.33"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         externalNativeBuild {
             cmake {
@@ -257,6 +258,24 @@ androidComponents {
                             }
                         }
                     }
+                    // Split APKs: share only byte-identical files. A later upstream change
+                    // automatically keeps both copies. Never touch source assets or the AARs.
+                    fun shareNative(group: String, base: String, next: String, library: String) {
+                        val root = File(assetsDir, "app_runtime/$group")
+                        val first = File(root, "$base/natives/$abi/$library")
+                        val second = File(root, "$next/natives/$abi/$library")
+                        val marker = File(second.parentFile, "$library.sc-shared")
+                        if (!second.isFile) return
+                        if (first.isFile && first.length() > 0 && first.length() == second.length()
+                            && Files.mismatch(first.toPath(), second.toPath()) == -1L) {
+                            marker.writeText("SC/1")
+                            check(second.delete()) { "Could not deduplicate $library for $abi" }
+                        } else if (marker.exists()) {
+                            check(marker.delete()) { "Could not remove obsolete marker for $library" }
+                        }
+                    }
+                    shareNative("lwjgl", "3.3.3", "3.4.1", "libshaderc.so")
+                    shareNative("jna", "5.17.0", "5.18.0", "libjnidispatch.so")
                 }
             }
         }

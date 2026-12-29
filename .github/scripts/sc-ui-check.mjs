@@ -150,6 +150,14 @@ shot('ui-4-ajustes')
 
 // ---- Phase 3: JUGAR installs the real server modpack, then a newly published pack is applied by itself ----
 const adb = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
+const nativeHash = name => adb('run-as', pkg, 'sha256sum', 'app_runtime/' + name).split(' ')[0]
+for (const [label, paths] of [
+  ['LWJGL', ['3.3.3', '3.4.1'].map(v => 'lwjgl/' + v + '/natives/x86_64/libshaderc.so')],
+  ['JNA', ['5.17.0', '5.18.0'].map(v => 'jna/' + v + '/libjnidispatch.so')]
+]) {
+  const [a, b] = paths.map(nativeHash)
+  comprueba(/^[a-f0-9]{64}$/.test(a) && a === b, label + ' duplicate binaries restored under both runtime versions')
+}
 const packDe = async () => JSON.parse(await ev('SC.estado()')).pack
 // how long each slow step of the pack install took on this emulator (ScPack logs steps over 2 s), then cleared
 const pasosLentos = (cuando) => {

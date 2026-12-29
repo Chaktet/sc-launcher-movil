@@ -55,9 +55,11 @@
     $('verBadge').textContent = 'v' + (estado.versionApp || '')
     $('verApp').textContent = estado.versionApp || ''
     const nombrePerfil = (p) => p === 'pro' ? 'PRO' : p === 'lite' ? 'SuperLite' : 'Lite'
-    $('perfilDetalle').textContent = !estado.pack ? nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR'
-      : estado.perfil !== estado.perfilInstalado ? (nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR')
-      : ('Modpack ' + nombrePerfil(estado.perfilInstalado) + ' ' + estado.pack.split('-')[0])
+    $('perfilNombre').textContent = estado.perfilAuto ? 'Rendimiento automático' : 'Servidor Cobblemon · Móvil'
+    const instalado = estado.pack && estado.perfil === estado.perfilInstalado
+    $('perfilDetalle').textContent = instalado
+      ? 'Modpack ' + nombrePerfil(estado.perfilInstalado) + ' ' + estado.pack.split('-')[0]
+      : estado.perfilAuto ? 'Se instala al pulsar JUGAR' : nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR'
     pintarAjustes()
     mostrar('vInicio')
   }

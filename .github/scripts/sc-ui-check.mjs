@@ -207,7 +207,10 @@ comprueba((await profileState()).bateria, 'battery cap opt-in')
 await ev("document.getElementById('chkBateria').click()")
 comprueba(!(await profileState()).bateria, 'battery cap opt-out')
 comprueba(initial.perfilAuto && ['lite', 'movil', 'pro'].includes(initial.perfil), 'automatic profile on first start')
+const homeTitle = () => ev("document.getElementById('perfilNombre').textContent")
+comprueba(await homeTitle() === 'Rendimiento automático', 'home identifies automatic mode')
 await elige('lite')
+comprueba(await homeTitle() === 'Servidor Cobblemon · Móvil', 'home identifies a manual selection')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'lite', 'manual SuperLite survives refresh')
 const extraKeys = ['voicechat', 'emotecraft', 'xaerominimap', 'xaeroworldmap']
 const extrasOf = async () => (await profileState()).extras

@@ -621,6 +621,18 @@ if (EXTRAS) {
       'cancel during extraction of ' + target + ' keeps options, player files and recovery inventory (' + at + '%)')
     if (!cancelled) throw new Error('Did not interrupt the extraction of ' + target)
   }
+  // A genuine PRO manifest and two kinds of PRO-only mods exercise both FCL cleanup passes.
+  // Keep fixtures in the disposable staged-family emulator, away from normal releases.
+  const cfgCopy = run + '/sc-ci-valid-pro.cfg'
+  const currentCfg = run + '/modpack.cfg'
+  const collisions = [
+    'resourcepacks/SC-Pack.zip',
+    'mods/BetterThirdPerson-Fabric-1.21-1.9.0.jar',
+    'mods/sc-lockserver-1.1.0.jar'
+  ]
+  let capturedPro = false
+  const collisionBytesIntact = () => collisions.every(name =>
+    adb('cat', "'" + run + '/' + name + "'") === 'sc-ci-original')
   const verifySet = target => {
     const cfg = JSON.parse(execFileSync('adb', ['shell', 'cat', "'" + run + "/modpack.cfg'"],
       { maxBuffer: 32 * 1024 * 1024, timeout: 30000 }).toString())
@@ -629,6 +641,13 @@ if (EXTRAS) {
     const actual = new Set(['mods', 'resourcepacks'].flatMap(dir =>
       adb('ls', '-1', "'" + run + '/' + dir + "'").split(/\r?\n/).map(name => dir + '/' + name)
         .filter(path => /^mods\/[^/]+\.jar$|^resourcepacks\/[^/]+\.zip$/i.test(path))))
+    if (stagedFamily && target === 'pro' && !capturedPro) {
+      if (run !== '/sdcard/SCLauncher/.minecraft/versions/SC Cobblemon' ||
+          !collisions.slice(0, 2).every(name => cfg.manifest.files.some(f => f.path === name)) ||
+          !cfg.overrides.some(f => f.path === collisions[2])) throw new Error('Unexpected collision fixtures')
+      adb('cp', "'" + currentCfg + "'", "'" + cfgCopy + "'")
+      capturedPro = true
+    }
     const extra = [...actual].filter(p => !expected.has(p))
     const missing = [...expected].filter(p => !actual.has(p))
     const pending = adb('run-as', pkg, 'ls', 'files').split(/\s+/).some(name => name.startsWith('sc-managed-'))
@@ -641,10 +660,24 @@ if (EXTRAS) {
   await interrupt('lite')
   let from = 'movil'
   for (const target of ['lite', 'pro', 'movil', 'pro', 'lite', 'movil', 'lite']) {
+    const collisionTest = stagedFamily && from === 'lite' && target === 'movil'
     if (from === 'lite' && target === 'movil') {
       // After the second cancellation, select a different destination.
+      if (collisionTest) {
+        if (!capturedPro) throw new Error('Missing prior PRO configuration')
+        for (const name of collisions) {
+          const path = "'" + run + '/' + name + "'"
+          adb('test', '!', '-e', path, '&&', 'printf', 'sc-ci-original', '>', path)
+        }
+        if (!collisionBytesIntact()) throw new Error('Failed to prepare player files')
+      }
       await elige('pro')
       await interrupt('pro')
+      if (collisionTest) {
+        comprueba(collisionBytesIntact(), 'PRO cancellation restored all three personal files immediately')
+        // Force the valid intermediate cfg race regardless of which extraction task won.
+        adb('cp', "'" + cfgCopy + "'", "'" + currentCfg + "'")
+      }
     }
     await elige(target)
     await play()
@@ -656,6 +689,15 @@ if (EXTRAS) {
     comprueba(ready && state.perfilInstalado === target && clean() && duplicates.length === expected,
       `transition ${from} -> ${target} preserves files, bundled count ${duplicates.length}/${expected}`)
     if (!ready) throw new Error('transition failed at ' + target)
+    if (collisionTest) {
+      const intact = collisionBytesIntact()
+      comprueba(intact, 'manifest and override cleanup preserved all three personal files on retry')
+      if (!intact) throw new Error('A personal file was replaced')
+      // Only move the fixtures out of the active folders after checking their bytes.
+      for (const [i, name] of collisions.entries()) {
+        adb('mv', "'" + run + '/' + name + "'", "'" + run + '/sc-ci-preserved-' + i + "'")
+      }
+    }
     verifySet(target)
     from = target
   }

@@ -84,4 +84,109 @@ class ScInstallFilesTest {
         check(!File(root, "mods/big.jar").exists())
         for (name in original) check(File(root, name).readText() == name)
     }
+
+    @Test
+    fun validIntermediateConfigCannotClaimPersonalFilesAfterAnInterruptedSwitch() {
+        // FCL's child can finish writing the next profile's valid cfg even if extraction is cancelled.
+        for (stop in 0..3) {
+            val run = temp.newFolder("resume-$stop")
+            val journal = File(root, "resume-state-$stop")
+            val cfg = File(run, "modpack.cfg")
+            val original = setOf("mods/base.jar", "mods/core.jar", "resourcepacks/lite.zip")
+            val privateNames = listOf("mods/extra.jar", "mods/big.jar", "resourcepacks/SC-Pack.zip")
+            val pro = pack("SC-Pack", "extra", "big")
+            val lite = pack("lite", "base", "core")
+            fun item(name: String) = File(run, name).also { it.parentFile!!.mkdirs() }
+            fun tx() = ScInstallFiles(run, journal)
+            for (name in privateNames) item(name).writeText("personal-$name")
+            val attempt = tx()
+            attempt.begin(original, pro, false, false)
+            attempt.protect()
+            cfg.writeText("""{"manifest":{"files":[{"path":"mods/extra.jar"},{"path":"resourcepacks/SC-Pack.zip"}]},
+                "overrides":[{"path":"mods/big.jar"}]}""")
+            val staged = requireNotNull(ScInstallFiles.installed(cfg))
+            check(staged == privateNames.toSet())
+            // Abrupt death, partial override extraction, explicit cancellation, or an interrupted restore.
+            if (stop > 0) item(privateNames[1]).writeText("pack")
+            if (stop == 2) attempt.restore()
+            if (stop == 3) {
+                // Death after the first of several originals has made it back.
+                val saved = run.listFiles()!!.single { it.name.startsWith("sc-backup-personal-") }
+                check(File(saved, privateNames.first()).renameTo(item(privateNames.first())))
+            }
+            val retry = tx()
+            retry.begin(staged, lite, true, false)
+            retry.protect()
+            // Both FCL cleanup passes see the intermediate cfg. The emulator runs the real tasks.
+            for (removed in staged - original) item(removed).delete()
+            retry.reconcile()
+            retry.finish()
+            for (name in privateNames) check(item(name).readText() == "personal-$name")
+            check(!journal.exists())
+        }
+    }
+
+    @Test
+    fun aCompletedSwitchKeepsTheOriginalUntilTheNextProfileStopsUsingThatName() {
+        val lite = setOf("mods/base.jar", "mods/core.jar", "resourcepacks/lite.zip")
+        val pro = setOf("mods/extra.jar", "mods/big.jar", "resourcepacks/SC-Pack.zip")
+        pro.forEach { write(it, "user-$it") }
+        val files = transaction()
+        files.begin(lite, pack("SC-Pack", "extra", "big"), false, false)
+        files.protect()
+        for (path in pro) {
+            check(!File(root, path).exists())
+            write(path, "required")
+        }
+        files.reconcile()
+        files.finish()
+        for (path in pro) check(File(root, path).readText() == "required")
+
+        val update = transaction()
+        update.begin(pro, pack("SC-Pack", "extra", "big"), false, false)
+        update.protect()
+        update.reconcile()
+        update.finish()
+
+        val back = transaction()
+        back.begin(pro, pack("lite", "base", "core"), false, false)
+        back.protect()
+        pro.forEach { File(root, it).delete() }
+        back.reconcile()
+        back.finish()
+        pro.forEach { check(File(root, it).readText() == "user-$it") }
+        check(!File(root, "personal-" + state.name).exists())
+    }
+
+    @Test
+    fun restoredNamesRemainSafeWhenTheConfigWriteWasInterrupted() {
+        val name = "mods/big.jar"
+        val source = write(name, "my jar")
+        val pro = pack("SC-Pack", "extra", "big")
+        val tx = transaction()
+        tx.begin(emptySet(), pro, false, false)
+        tx.protect()
+        write(name, "partial")
+        tx.restore()
+        check(source.readText() == "my jar")
+        val retry = transaction()
+        retry.begin(null, pro, true, false)
+        retry.protect()
+        check(!source.exists())
+        write(name, "second partial")
+        retry.restore()
+        check(source.readText() == "my jar")
+    }
+
+    @Test
+    fun aChangedBackupIsNeverInstalledAsAnExecutableMod() {
+        val source = write("mods/extra.jar", "private")
+        val tx = transaction()
+        tx.begin(emptySet(), pack("SC-Pack", "extra", "big"), false, false)
+        tx.protect()
+        val saved = root.listFiles()!!.single { it.name.startsWith("sc-backup-personal-") }
+        File(saved, "mods/extra.jar").writeText("not original")
+        check(runCatching { tx.restore() }.exceptionOrNull() is ScError)
+        check(!source.exists())
+    }
 }

@@ -301,6 +301,7 @@ object ScPack {
                 // so a failure (or going back to the old profile) installs again instead of launching a mix
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).remove(KEY_ARCHIVE).commit())
+                options.files.protect()
                 // If the previous catalog is missing, install over the folder. A tracked retry
                 // keeps unrelated personal files in place, even when modpack.cfg was truncated.
                 if (configuration.exists() && previous == null) {
@@ -372,7 +373,9 @@ object ScPack {
             } finally {
                 protectedRepo = null
                 candidate?.first?.delete()
-                if (!complete) options.restore()
+                if (!complete) {
+                    try { options.restore() } finally { options.files.restore() }
+                }
             }
         } else if (forceRepair) {
             val archive = download(manifest)

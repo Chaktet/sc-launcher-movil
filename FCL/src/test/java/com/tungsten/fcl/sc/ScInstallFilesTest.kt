@@ -189,4 +189,66 @@ class ScInstallFilesTest {
         check(runCatching { tx.restore() }.exceptionOrNull() is ScError)
         check(!source.exists())
     }
+
+    @Test
+    fun repairingWithoutCfgDoesNotReactivateOldModsOnTheNextSwitch() {
+        val old = setOf("mods/voice.jar", "mods/emotes.jar", "resourcepacks/movil.zip")
+        val next = setOf("mods/base.jar", "mods/core.jar", "resourcepacks/lite.zip")
+        val archive = pack("movil", "voice", "emotes")
+        for (name in old) write(name, "prior")
+        val repair = transaction()
+        repair.begin(null, archive, false, true)
+        repair.protect()
+        for (path in old) check(!File(root, path).exists())
+        for (name in old) write(name, "new")
+        repair.reconcile()
+        repair.finish()
+        val lite = transaction()
+        lite.begin(old, pack("lite", "base", "core"), false, false)
+        lite.protect()
+        for (path in old) File(root, path).delete()
+        for (path in next) write(path)
+        lite.reconcile()
+        lite.finish()
+        val leftovers = old.filter { File(root, it).exists() }
+        check(leftovers.isEmpty()) { "Unexpected retired files: $leftovers" }
+        val backedUp = root.walkTopDown().filter { it.extension in setOf("jar", "zip") && it.readText() == "prior" }
+        check(backedUp.count() == old.size)
+    }
+
+    @Test
+    fun confirmedInventoryReusesModsAndKeepsPersonalCollisionsAfterCfgLoss() {
+        val oldPack = pack("movil", "voice", "emotes")
+        val old = setOf("mods/voice.jar", "mods/emotes.jar", "resourcepacks/movil.zip")
+        val initial = transaction()
+        initial.begin(null, oldPack, false, false)
+        initial.protect()
+        old.forEach { write(it, "managed") }
+        initial.reconcile()
+        val committed = initial.inventory
+        check(committed == old)
+        initial.finish()
+        val unknown = write("mods/unknown.jar", "unknown")
+        val mine = write("mods/core.jar", "my mod")
+        val myPack = write("resourcepacks/lite.zip", "my pack")
+        val update = transaction()
+        check(update.inventoryKey == initial.inventoryKey)
+        update.begin(committed, pack("lite", "voice", "core"), false, true)
+        update.protect()
+        check(!unknown.exists() && !mine.exists() && !myPack.exists())
+        check(File(root, "mods/voice.jar").readText() == "managed")
+        update.inventory.forEach { write(it, "updated") }
+        update.reconcile()
+        update.finish()
+        check(!File(root, "mods/emotes.jar").exists())
+        check(!File(root, "resourcepacks/movil.zip").exists())
+        check(root.walk().single { it.name == "unknown.jar" }.readText() == "unknown")
+        val retry = transaction()
+        retry.begin(update.inventory, oldPack, false, false)
+        retry.protect()
+        old.forEach { write(it, "current") }
+        retry.reconcile()
+        retry.finish()
+        check(mine.readText() == "my mod" && myPack.readText() == "my pack")
+    }
 }

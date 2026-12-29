@@ -447,6 +447,11 @@ const mods2 = adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWith('.
 comprueba(mods2.length === mods.length, `mods still complete after the update (${mods2.length})`)
 comprueba(!mods2.includes('resto-ci.jar') && adb('sh', '-c', `"test -f '${run}/modpack.cfg' && echo si"`) === 'si',
   'an instance without modpack.cfg (install cut short) is installed again cleanly')
+const oldBackup = adb('cat', `'${run}'/sc-backup-mods-*/resto-ci.jar`)
+const claimed = adb('run-as', pkg, 'grep', '-c', 'installed-sc-managed-', 'shared_prefs/sc.xml')
+const recovered = adb('ls', `'${run}'/sc-backup-mods-*/`).split(/\r?\n/).filter(name => name.endsWith('.jar'))
+comprueba(oldBackup === 'x' && claimed === '1' && recovered.length === 1 && recovered[0] === 'resto-ci.jar',
+  'lost cfg keeps the unlisted jar in backup and reuses the managed files')
 // a normal update (cfg present now) must not copy the instance to .minecraft/backup (FCL's update task did, 27-10)
 const beforeCfg = adb('stat', '-c', '%Y', `'${run}/modpack.cfg'`)
 const damaged = mods2.find(name => /^sc-memoria-cliente-[a-zA-Z0-9.+_-]+\.jar$/.test(name))

@@ -21,6 +21,13 @@ internal class ScInstallFiles(dir: File, private val record: File) {
     private val originals = linkedMapOf<String, String>()
     private var vault = File(root, "sc-backup-personal-" + UUID.randomUUID())
     private val retiredDir = File(root, "sc-backup-retired-" + UUID.randomUUID())
+    // Committed in the same SharedPreferences transaction as the installed archive digest.
+    // The key is scoped to the canonical instance directory, like the pending journal.
+    val inventoryKey = "installed-" + record.name
+    var inventory: Set<String> = emptySet()
+        private set
+    private var recoverMods: Set<String>? = null
+    private var unknownPacks: Set<String> = emptySet()
     private var armed = false
     val pending get() = record.isFile
 
@@ -71,19 +78,28 @@ internal class ScInstallFiles(dir: File, private val record: File) {
         val seen = if (resuming) record.readLines().filterTo(linkedSetOf(), managed::matches)
             else previous.orEmpty().filterTo(linkedSetOf(), managed::matches)
         val target = incoming(archive)
+        inventory = target
         wanted = target.mapTo(hashSetOf()) { it.lowercase() }
         readOriginals()
+        val unidentified = moveOldMods && previous == null
+        if (moveOldMods) recoverMods = seen.toSet()
+        if (unidentified) {
+            // Legacy install with neither a cfg nor a private inventory. Old jars and
+            // colliding packs may be retired launcher files. Back them up separately,
+            // never register them as user additions to re-enable on a later switch.
+            unknownPacks = target.filterTo(linkedSetOf()) { it.startsWith("resourcepacks/") }
+        }
         // Both ModrinthInstallTask and ModpackInstallTask can delete names from an
         // intermediate cfg. Protect those names too, even if the retry no longer wants them.
         val atRisk = if (resuming) target + previous.orEmpty().filter(managed::matches) else target
         for (path in atRisk) {
-            if (path in seen || path in originals) continue
+            if (unidentified || path in seen || path in originals) continue
             val file = File(root, path)
             if (file.exists()) originals[path] = digest(file)
         }
         seen.removeAll(originals.keys)
         retired = seen.filterTo(linkedSetOf()) { it.lowercase() !in wanted }
-        target.filterTo(seen) { it !in originals && ((moveOldMods && it.startsWith("mods/")) || !File(root, it).exists()) }
+        target.filterTo(seen) { it !in originals && (moveOldMods || !File(root, it).exists()) }
         write(record, seen.joinToString("\n"))
     }
 
@@ -112,13 +128,42 @@ internal class ScInstallFiles(dir: File, private val record: File) {
     /** Called only after the installed-version marker is cleared. A same-volume move costs
      * no second copy of a large resource pack. Common installations never need this receipt. */
     fun protect() {
-        if (originals.isEmpty()) return
+        if (originals.isEmpty()) {
+            recoverWithoutConfig()
+            return
+        }
         write(receipt, vault.name.removePrefix("sc-backup-personal-") + "\n" +
             originals.entries.joinToString("\n") { (path, hash) -> "$hash\t$path" })
         armed = true
         for (path in originals.keys) {
             val saved = File(vault, path)
             if (!saved.exists()) move(File(root, path), saved)
+        }
+        recoverWithoutConfig()
+    }
+
+    /** Without a cfg FCL performs a clean install. Keep known files available for
+     * verification and reuse. Isolate unknown files instead of loading a mixed set. */
+    private fun recoverWithoutConfig() {
+        val known = recoverMods ?: return
+        val mods = File(root, "mods")
+        if (mods.exists()) {
+            val backup = File(root, "sc-backup-mods-" + UUID.randomUUID())
+            if (!mods.isDirectory || mods.canonicalFile != mods || backup.exists()) failed()
+            if (known.isEmpty()) {
+                if (!mods.renameTo(backup)) failed()
+            } else {
+                for (item in mods.listFiles() ?: failed()) {
+                    if ("mods/" + item.name in known) continue
+                    val dest = File(backup, item.name)
+                    if (item.canonicalFile != item || (!backup.isDirectory && !backup.mkdir()) ||
+                        dest.exists() || !item.renameTo(dest)) failed()
+                }
+            }
+        }
+        for (path in unknownPacks) {
+            val pack = File(root, path)
+            if (pack.exists()) move(pack, File(retiredDir, path))
         }
     }
 

@@ -294,13 +294,18 @@ object ScPack {
                 siCancelado()
                 val resuming = installed == null && options.files.pending
                 val moveOldMods = hasInstance && !update && !resuming
-                options.files.begin(previous, mrpack, resuming, moveOldMods)
+                // Missing cfg still requires FCL's fresh install path. The last successful
+                // inventory establishes ownership only, never runtime or integrity reuse.
+                val known = previous ?: if (moveOldMods && installed != null && digest != null)
+                    prefs.getStringSet(options.files.inventoryKey, null) else null
+                options.files.begin(known, mrpack, resuming, moveOldMods)
                 siCancelado()
                 protectedRepo = repo
                 // From here the instance is half one pack, half the other until this finishes: forget what was installed,
                 // so a failure (or going back to the old profile) installs again instead of launching a mix
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).remove(KEY_ARCHIVE).commit())
+                    .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).remove(KEY_ARCHIVE)
+                    .remove(options.files.inventoryKey).commit())
                 options.files.protect()
                 // If the previous catalog is missing, install over the folder. A tracked retry
                 // keeps unrelated personal files in place, even when modpack.cfg was truncated.
@@ -311,7 +316,6 @@ object ScPack {
                         throw ScError("No se pudo guardar", "No pudimos guardar la configuración incompleta.")
                 }
                 if (hasInstance && !update) {
-                    if (moveOldMods) preserveMods(runDir)
                     // FCL refuses to install over a version that has no modpack.cfg («Version … already exists», CI 27-10):
                     // its version file goes too, so it installs as new; options.txt and the rest of the folder stay
                     repo.getVersionJson(INSTANCE).delete()
@@ -362,6 +366,7 @@ object ScPack {
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil)
                     .putString(KEY_ARCHIVE, manifest.sha256)
+                    .putStringSet(options.files.inventoryKey, options.files.inventory)
                     // Skip the daily I/O pass right after a complete verification.
                     .putLong(KEY_REVISADO, System.currentTimeMillis()).commit())
                 complete = true
@@ -639,15 +644,6 @@ object ScPack {
             conexionActual = null
             c.disconnect()
         }
-    }
-
-    // If FCL must start over, keep the player's directory recoverable instead of deleting it.
-    private fun preserveMods(runDir: File) {
-        val mods = File(runDir, "mods")
-        if (!mods.exists()) return
-        val copy = File(runDir, "sc-backup-mods-${System.currentTimeMillis()}")
-        if (!mods.isDirectory || mods.canonicalFile != mods.absoluteFile || copy.exists() || !mods.renameTo(copy))
-            throw ScError("No se pudo guardar", "No pudimos guardar una copia de tus mods. Revisa el espacio libre.")
     }
 
     private fun resourceDelta(index: com.tungsten.fclcore.mod.modrinth.ModrinthManifest, runDir: File): Pair<File, File>? {

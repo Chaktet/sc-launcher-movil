@@ -11,7 +11,6 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import com.tungsten.fcl.activity.SplashActivity
 import org.json.JSONObject
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * SC: the first start in our design (Codex, approved by Felix 27-10) instead of FCL's welcome, legal agreement,
@@ -25,13 +24,18 @@ object ScBienvenida {
     private const val URL = "file:///android_asset/sc_ui/bienvenida.html"
 
     private var webView: WebView? = null
-    private val hechos = AtomicInteger(0)
-    @Volatile private var total = 0
-    @Volatile private var alEmpezar: (() -> Unit)? = null
+    private var owner: SplashActivity? = null
+    private var hechos = 0
+    private var total = 0
+    private var alEmpezar: (() -> Unit)? = null
+    private var pageReady = false
+    private var pending: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
     @JvmStatic
     fun mostrar(activity: SplashActivity, empezar: () -> Unit) {
+        if (owner !== activity) owner?.let { cerrar(it) }
+        owner = activity
         alEmpezar = empezar
         if (webView != null) return
         val wv = WebView(activity)
@@ -43,6 +47,14 @@ object ScBienvenida {
             textZoom = 100
         }
         wv.webViewClient = object : WebViewClient() {
+            // A fast extraction (or an early failure) can finish before the WebView loads.
+            override fun onPageFinished(view: WebView, url: String?) {
+                if (view !== webView || url != URL) return
+                pageReady = true
+                pending?.let { js(it) }
+                pending = null
+            }
+
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !request.url.toString().startsWith("file:///android_asset/sc_ui/")
         }
@@ -52,8 +64,8 @@ object ScBienvenida {
         )
         wv.elevation = 1000f
         wv.bringToFront()
-        wv.loadUrl(URL)
         webView = wv
+        wv.loadUrl(URL)
     }
 
     @JvmStatic
@@ -66,38 +78,63 @@ object ScBienvenida {
     /** RuntimeFragment: how many components it is going to unpack. */
     @JvmStatic
     fun empiezaInstalacion(componentes: Int) {
+        alEmpezar = null
         total = componentes
-        hechos.set(0)
+        hechos = 0
         js("scBienvenida.esperando(); scBienvenida.progreso(0, $componentes, '')")
     }
 
     @JvmStatic
-    fun detalle(texto: String) = js("scBienvenida.progreso(${hechos.get()}, $total, ${JSONObject.quote(texto.take(60))})")
+    fun detalle(texto: String) = js("scBienvenida.progreso($hechos, $total, ${JSONObject.quote(texto.take(60))})")
 
     @JvmStatic
     fun componenteListo() {
-        val n = hechos.incrementAndGet()
+        val n = ++hechos
         js("scBienvenida.progreso($n, $total, '')")
         if (n >= total) js("scBienvenida.listo()")
     }
 
     @JvmStatic
-    fun error(texto: String) = js("scBienvenida.error(${JSONObject.quote(texto.take(160))})")
+    fun error(cause: Throwable, retry: () -> Unit) {
+        alEmpezar = retry
+        val space = generateSequence(cause) { it.cause }.take(8).any {
+            val message = it.message.orEmpty()
+            "ENOSPC" in message || message.contains("no space left", ignoreCase = true)
+        }
+        val text = if (space) "Libera espacio en el móvil y pulsa Reintentar."
+            else "Comprueba el espacio libre y pulsa Reintentar. Se conservarán los componentes ya preparados."
+        js("scBienvenida.error(${JSONObject.quote(text)})")
+    }
 
     /** Leaving SplashActivity for the launcher. */
     @JvmStatic
-    fun cerrar() {
+    fun cerrar(activity: SplashActivity) {
+        if (activity !== owner) return
+        owner = null
         webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         webView = null
+        alEmpezar = null
+        pageReady = false
+        pending = null
     }
 
+    // All updates, including throttled per-file notifications, arrive on the UI thread.
     private fun js(code: String) {
-        webView?.post { webView?.evaluateJavascript("window.scBienvenida && $code", null) }
+        val view = webView ?: return
+        if (!pageReady) {
+            pending = code
+            return
+        }
+        view.evaluateJavascript("if (window.scBienvenida) { $code }", null)
     }
 
     private class Puente(private val activity: SplashActivity) {
         @JavascriptInterface
-        fun empezar() { activity.runOnUiThread { alEmpezar?.invoke() } }
+        fun empezar() {
+            activity.runOnUiThread {
+                if (owner === activity) alEmpezar?.invoke()
+            }
+        }
 
         @JavascriptInterface
         fun version(): String = runCatching { activity.packageManager.getPackageInfo(activity.packageName, 0).versionName }.getOrNull().orEmpty()

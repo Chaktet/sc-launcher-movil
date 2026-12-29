@@ -12,6 +12,8 @@ import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.R
 import com.tungsten.fcl.activity.SplashActivity
 import com.tungsten.fcl.databinding.FragmentRuntimeBinding
+import com.tungsten.fcl.sc.ScBienvenida
+import com.tungsten.fcl.sc.ScRuntimeBatch
 import com.tungsten.fcl.util.RuntimeUtils
 import com.tungsten.fclauncher.utils.Architecture
 import com.tungsten.fclauncher.utils.FCLPath
@@ -98,14 +100,14 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
         }
     }
 
-    private var installing = false
+    private var batch: ScRuntimeBatch? = null
 
     private fun install() {
-        if (installing) return
-
-        installing = true
-        // SC: our first-start page counts the components it will unpack
-        com.tungsten.fcl.sc.ScBienvenida.empiezaInstalacion(listOf(lwjgl, cacio, cacio17, java8, java17, java21, java25, jna).count { !it })
+        if (batch != null) return
+        val count = listOf(lwjgl, cacio, cacio17, java8, java17, java21, java25, jna).count { !it }
+        if (count == 0) return
+        batch = ScRuntimeBatch(count)
+        ScBienvenida.empiezaInstalacion(count)
         bind.apply {
             if (!lwjgl) {
                 launchInstall(lwjglState, lwjglProgress, lwjglDetail, { lwjgl = true }) {
@@ -182,29 +184,39 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
         markDone: () -> Unit,
         block: (RuntimeUtils.InstallListener) -> Unit
     ) {
-        val listener = createListener(detail)
+        val attempt = checkNotNull(batch)
+        val listener = createListener(detail, attempt)
         state.visibility = View.GONE
         progress.visibility = View.VISIBLE
         lifecycleScope.launch {
             val error = withContext(Dispatchers.IO) {
                 runCatching { block(listener) }.exceptionOrNull()
             }
+            if (batch !== attempt || !isAdded) return@launch
             state.visibility = View.VISIBLE
             progress.visibility = View.GONE
             detail.visibility = View.GONE
-            if (error != null) {
-                com.tungsten.fcl.sc.ScBienvenida.error(error.toString())
-                if (!com.tungsten.fcl.sc.ScBienvenida.visible()) showErrorDialog(error.toString())
-            } else {
+            if (error == null) {
                 markDone()
-                com.tungsten.fcl.sc.ScBienvenida.componenteListo()
+                ScBienvenida.componenteListo()
             }
             refreshDrawables()
-            check()
+            if (!attempt.finished(error)) return@launch
+            batch = null
+            val failure = attempt.failure
+            if (failure == null) {
+                check()
+            } else if (ScBienvenida.visible()) {
+                ScBienvenida.error(failure) {
+                    if (isAdded && view != null && batch == null) onClick(bind.install)
+                }
+            } else {
+                showErrorDialog(failure.toString())
+            }
         }
     }
 
-    private fun createListener(detail: FCLTextView): RuntimeUtils.InstallListener {
+    private fun createListener(detail: FCLTextView, attempt: ScRuntimeBatch): RuntimeUtils.InstallListener {
         val mainHandler = Handler(Looper.getMainLooper())
         var lastUpdateTime = 0L
         fun post(text: String, force: Boolean = false) {
@@ -213,7 +225,8 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
             if (!force && now - lastUpdateTime < DETAIL_UPDATE_INTERVAL_MS) return
             lastUpdateTime = now
             mainHandler.post {
-                if (isAdded) {
+                if (isAdded && batch === attempt) {
+                    if (!force && attempt.showDetail(SystemClock.elapsedRealtime())) ScBienvenida.detalle(text)
                     detail.text = text
                     detail.visibility = View.VISIBLE
                 }
@@ -222,7 +235,6 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
         return object : RuntimeUtils.InstallListener {
             override fun onUpdate(detailText: String) {
                 post(detailText)
-                com.tungsten.fcl.sc.ScBienvenida.detalle(detailText)
             }
 
             override fun onStage(resId: Int) {
@@ -272,7 +284,6 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
     }
 
     private fun showErrorDialog(message: String) {
-        installing = false
         lifecycleScope.launch(Dispatchers.Main) {
             FCLAlertDialog.Builder(requireContext())
                 .setMessage(message)

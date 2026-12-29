@@ -164,8 +164,13 @@ class SplashActivity : FCLActivity() {
             .commitAllowingStateLoss()
     }
 
+    override fun onDestroy() {
+        com.tungsten.fcl.sc.ScBienvenida.cerrar(this)
+        super.onDestroy()
+    }
+
     fun enterLauncher() {
-        com.tungsten.fcl.sc.ScBienvenida.cerrar()
+        com.tungsten.fcl.sc.ScBienvenida.cerrar(this)
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 RendererManager.init(this@SplashActivity)
@@ -271,6 +276,8 @@ class SplashActivity : FCLActivity() {
 
     private fun initState() {
         try {
+            // Omitted runtimes must also stay disabled after a failed version read.
+            java8 = true; java17 = true; java25 = true
             lwjgl = RuntimeUtils.isLatest(
                 FCLPath.LWJGL_DIR + "/3.3.3",
                 "/assets/app_runtime/lwjgl/3.3.3"
@@ -284,14 +291,9 @@ class SplashActivity : FCLActivity() {
             cacio17 = RuntimeUtils.isLatest(
                 FCLPath.CACIOCAVALLO_17_DIR, "/assets/app_runtime/caciocavallo17"
             )
-            java8 = RuntimeUtils.isLatest(FCLPath.JAVA_8_PATH, "/assets/app_runtime/java/jre8")
-            java17 = RuntimeUtils.isLatest(FCLPath.JAVA_17_PATH, "/assets/app_runtime/java/jre17")
             java21 = RuntimeUtils.isLatest(FCLPath.JAVA_21_PATH, "/assets/app_runtime/java/jre21")
-            java25 = RuntimeUtils.isLatest(FCLPath.JAVA_25_PATH, "/assets/app_runtime/java/jre25")
             jna = RuntimeUtils.isLatest(FCLPath.JNA_PATH, "/assets/app_runtime/jna")
-            // SC: only Java 21 ships (FCL/build.gradle.kts); the others count as done so nothing waits for them
-            java8 = true; java17 = true; java25 = true
-            // and the copies older versions unpacked (hundreds of MB on the phone) are removed
+            // Only Java 21 ships. Remove the old bundled runtimes as before.
             listOf(FCLPath.JAVA_8_PATH, FCLPath.JAVA_17_PATH, FCLPath.JAVA_25_PATH).forEach { runCatching { File(it).deleteRecursively() } }
             val resolvFile = File(FCLPath.JAVA_PATH, "resolv.conf")
             val servers = buildSet {

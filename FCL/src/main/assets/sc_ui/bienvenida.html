@@ -74,7 +74,7 @@
   let inicio = 0
   // Called from Java (ScBienvenida): done/total components, the stage text and the file being unpacked
   window.scBienvenida = {
-    esperando () { $('btnEmpezar').disabled = true; $('btnEmpezar').textContent = 'Preparando…' },
+    esperando () { inicio = 0; $('btnEmpezar').disabled = true; $('btnEmpezar').textContent = 'Preparando…' },
     permiso () { $('bvEtapa').textContent = 'Android te pedirá permiso para guardar el juego'; $('bvDetalle').textContent = 'Acéptalo y vuelve a la app.' },
     progreso (hechos, total, detalle) {
       if (!inicio) inicio = Date.now()
@@ -93,7 +93,16 @@
       $('bvDetalle').textContent = 'Primera preparación · ' + hechos + ' de ' + total + t + (detalle ? ' · ' + detalle : '')
     },
     listo () { $('bvPista').classList.remove('sinDato'); $('bvRelleno').style.width = '100%'; $('bvPct').textContent = '100 %'; $('bvEtapa').textContent = 'Todo listo para empezar' },
-    error (texto) { $('bvEtapa').textContent = 'No se pudo preparar la app'; $('bvDetalle').textContent = texto; $('btnEmpezar').disabled = false; $('btnEmpezar').textContent = 'Reintentar' }
+    error (texto) {
+      inicio = 0
+      $('bvPista').classList.remove('sinDato')
+      $('bvRelleno').style.width = '0%'
+      $('bvPct').textContent = ''
+      $('bvEtapa').textContent = 'No se pudo preparar la app'
+      $('bvDetalle').textContent = texto
+      $('btnEmpezar').disabled = false
+      $('btnEmpezar').textContent = 'Reintentar'
+    }
   }
 })()
 </script>

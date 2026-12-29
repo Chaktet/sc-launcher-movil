@@ -42,17 +42,44 @@ public class RuntimeUtils {
     }
 
     public static boolean isLatest(String targetDir, String srcDir) throws IOException {
-        File targetFile = new File(targetDir + "/version");
+        File dir = new File(targetDir);
+        File targetFile = new File(dir, "version");
         try (InputStream stream = RuntimeUtils.class.getResourceAsStream(srcDir + "/version")) {
-            if (stream == null) {
-                return true;
+            if (stream == null) return true;
+            if (!targetFile.isFile() || pending(dir).exists()) return false;
+            // LWJGL has two versioned children, replaced in a single installation.
+            if (dir.getParentFile() != null && "lwjgl".equals(dir.getParentFile().getName()) &&
+                    pending(dir.getParentFile()).exists()) return false;
+            long version = Long.parseLong(IOUtils.readFullyAsString(stream).trim());
+            try {
+                return Long.parseLong(FileUtils.readText(targetFile).trim()) == version;
+            } catch (NumberFormatException incompleteVersion) {
+                return false;
             }
         }
-        if (!targetFile.exists()) return false;
-        long version = Long.parseLong(IOUtils.readFullyAsString(RuntimeUtils.class.getResourceAsStream(srcDir + "/version")).trim());
-        String installedVersion = FileUtils.readText(targetFile).trim();
-        if (installedVersion.isEmpty()) return false;
-        return targetFile.exists() && Long.parseLong(installedVersion) == version;
+    }
+
+    // Some components copy their version before their last file. Keep the marker outside
+    // the directory replaced by the installer, including across a process interruption.
+    static File pending(File dir) {
+        return new File(dir.getParentFile(), ".sc-installing-" + dir.getName());
+    }
+
+    static File beginInstall(String targetDir) throws IOException {
+        File dir = new File(targetDir);
+        File parent = dir.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs() && !parent.isDirectory())) {
+            throw new IOException("Cannot prepare the runtime folder");
+        }
+        File marker = pending(dir);
+        if (!marker.createNewFile() && !marker.isFile()) throw new IOException("Cannot mark runtime installation");
+        FileUtils.deleteDirectory(dir);
+        if (!dir.mkdirs() && !dir.isDirectory()) throw new IOException("Cannot create the runtime folder");
+        return marker;
+    }
+
+    static void finishInstall(File marker) throws IOException {
+        if (!marker.delete()) throw new IOException("Cannot confirm runtime installation");
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
@@ -62,9 +89,9 @@ public class RuntimeUtils {
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void install(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        FileUtils.deleteDirectory(new File(targetDir));
-        new File(targetDir).mkdirs();
+        File marker = beginInstall(targetDir);
         copyAssets(context, srcDir, targetDir, listener);
+        finishInstall(marker);
     }
 
     public static void installJna(Context context, String targetDir, String srcDir) throws IOException {
@@ -72,9 +99,7 @@ public class RuntimeUtils {
     }
 
     public static void installJna(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        FileUtils.deleteDirectory(new File(targetDir));
-        new File(targetDir).mkdirs();
-        copyAssets(context, srcDir + "/version", targetDir + "/version", listener);
+        File marker = beginInstall(targetDir);
         // assets 按 <版本>/natives/<abi>/libjnidispatch.so 分架构存放，
         // 将当前架构的 so 复制到 <版本>/ 下，得到运行时加载所需的 libjnidispatch.so 结构
         String abi = Architecture.archAsStringAndroid(Architecture.getDeviceArchitecture());
@@ -84,6 +109,8 @@ public class RuntimeUtils {
                 copyAssets(context, nativesDir, targetDir + "/" + version, listener);
             }
         }
+        copyAssets(context, srcDir + "/version", targetDir + "/version", listener);
+        finishInstall(marker);
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
@@ -93,12 +120,15 @@ public class RuntimeUtils {
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void installJava(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        FileUtils.deleteDirectory(new File(targetDir));
-        new File(targetDir).mkdirs();
+        File marker = beginInstall(targetDir);
         String universalPath = srcDir + "/universal.tar.xz";
         String archName = "bin-" + Architecture.archAsString(Architecture.getDeviceArchitecture()) + ".tar.xz";
         String archPath = srcDir + "/" + archName;
-        String version = IOUtils.readFullyAsString(RuntimeUtils.class.getResourceAsStream("/assets/" + srcDir + "/version"));
+        String version;
+        try (InputStream in = RuntimeUtils.class.getResourceAsStream("/assets/" + srcDir + "/version")) {
+            if (in == null) throw new IOException("Missing Java version");
+            version = IOUtils.readFullyAsString(in);
+        }
         if (listener != null) {
             listener.onUpdate("universal.tar.xz");
         }
@@ -107,11 +137,12 @@ public class RuntimeUtils {
             listener.onUpdate(archName);
         }
         uncompressTarXZ(context.getAssets().open(archPath), new File(targetDir), listener);
-        FileUtils.writeText(new File(targetDir + "/version"), version);
         if (listener != null) {
             listener.onStage(R.string.splash_runtime_patching);
         }
         patchJava(context, targetDir);
+        FileUtils.writeText(new File(targetDir + "/version"), version);
+        finishInstall(marker);
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
@@ -188,44 +219,35 @@ public class RuntimeUtils {
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void uncompressTarXZ(final InputStream tarFileInputStream, final File dest, final InstallListener listener) throws IOException {
         dest.mkdirs();
-        TarArchiveInputStream tarIn = new TarArchiveInputStream(new XZCompressorInputStream(tarFileInputStream));
-        TarArchiveEntry tarEntry = tarIn.getNextTarEntry();
-        while (tarEntry != null) {
-            if (listener != null && !tarEntry.isDirectory()) {
-                listener.onUpdate(tarEntry.getName());
-            }
-            if (tarEntry.getSize() <= 20480) {
-                try {
-                    Thread.sleep(25);
-                } catch (InterruptedException ignored) {
-
+        // The caller is on Dispatchers.IO. Throttle notifications, never extraction.
+        try (InputStream source = tarFileInputStream;
+             TarArchiveInputStream tarIn = new TarArchiveInputStream(new XZCompressorInputStream(source))) {
+            byte[] buffer = new byte[32768];
+            TarArchiveEntry tarEntry;
+            while ((tarEntry = tarIn.getNextTarEntry()) != null) {
+                if (listener != null && !tarEntry.isDirectory()) listener.onUpdate(tarEntry.getName());
+                File destPath = new File(dest, tarEntry.getName());
+                if (tarEntry.isSymbolicLink()) {
+                    Objects.requireNonNull(destPath.getParentFile()).mkdirs();
+                    try {
+                        Os.symlink(tarEntry.getLinkName().replace("..", dest.getAbsolutePath()), new File(dest, tarEntry.getName()).getAbsolutePath());
+                    } catch (Throwable e) {
+                        Logging.LOG.log(Level.WARNING, e.getMessage());
+                    }
+                } else if (tarEntry.isDirectory()) {
+                    destPath.mkdirs();
+                    destPath.setExecutable(true);
+                } else if (!destPath.exists() || destPath.length() != tarEntry.getSize()) {
+                    Objects.requireNonNull(destPath.getParentFile()).mkdirs();
+                    try (FileOutputStream os = new FileOutputStream(destPath)) {
+                        int byteCount;
+                        while ((byteCount = tarIn.read(buffer)) != -1) {
+                            os.write(buffer, 0, byteCount);
+                        }
+                    }
                 }
             }
-            File destPath = new File(dest, tarEntry.getName());
-            if (tarEntry.isSymbolicLink()) {
-                Objects.requireNonNull(destPath.getParentFile()).mkdirs();
-                try {
-                    Os.symlink(tarEntry.getLinkName().replace("..", dest.getAbsolutePath()), new File(dest, tarEntry.getName()).getAbsolutePath());
-                } catch (Throwable e) {
-                    Logging.LOG.log(Level.WARNING, e.getMessage());
-                }
-            } else if (tarEntry.isDirectory()) {
-                destPath.mkdirs();
-                destPath.setExecutable(true);
-            } else if (!destPath.exists() || destPath.length() != tarEntry.getSize()) {
-                Objects.requireNonNull(destPath.getParentFile()).mkdirs();
-                destPath.createNewFile();
-                FileOutputStream os = new FileOutputStream(destPath);
-                byte[] buffer = new byte[1024];
-                int byteCount;
-                while ((byteCount = tarIn.read(buffer)) != -1) {
-                    os.write(buffer, 0, byteCount);
-                }
-                os.close();
-            }
-            tarEntry = tarIn.getNextTarEntry();
         }
-        tarIn.close();
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")

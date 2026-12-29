@@ -87,9 +87,89 @@ adb logcat -c
 # Right after boot Google Play services restarts itself, and Android kills any app using its font provider with it
 # (seen in CI: "depends on provider ... FontsProvider in dying proc"). Let it settle, and relaunch once if that happens.
 sleep 60
+# In the disposable debug emulator only, deny the JNA marker once. Its siblings must
+# finish, the real visible retry button must work, and Java must not be reinstalled.
+runtime_retry() {
+  python3 - "$PKG" <<'RUNTIME_PY'
+from pathlib import Path
+from subprocess import check_output, TimeoutExpired, CalledProcessError
+from time import monotonic, sleep
+from xml.etree import ElementTree
+import re
+import sys
+
+package = sys.argv[1]
+def adb(*args):
+    return check_output(['adb', *args], timeout=25)
+
+def private(*args):
+    return adb('shell', 'run-as', package, *args).strip()
+
+def identity():
+    return private('stat', '-c', '%i:%Y:%s', 'app_runtime/java/jre21/version')
+
+def screen(label):
+    Path('evidence/runtime-' + label + '.png').write_bytes(adb('exec-out', 'screencap', '-p'))
+
+deadline = monotonic() + 215
+button = None
+while monotonic() < deadline:
+    sleep(3)
+    try:
+        adb('shell', 'pidof', package)
+    except CalledProcessError:
+        # Keep the same pre-existing cold-boot retry for a terminated emulator process.
+        sys.exit(88)
+    try:
+        adb('shell', 'uiautomator', 'dump', '/sdcard/sc-runtime.xml')
+        root = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/sc-runtime.xml'))
+    except (CalledProcessError, TimeoutExpired, ElementTree.ParseError):
+        continue
+    for node in root.iter('node'):
+        if node.get('enabled') != 'true':
+            continue
+        if any('reintentar' in node.get(attr, '').lower() for attr in ('text', 'content-desc')):
+            button = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+            break
+    if button:
+        break
+screen('error')
+assert button and len(button) == 4, 'runtime retry did not appear'
+before = identity()
+assert before
+private('rmdir', 'app_runtime/.sc-installing-jna')
+x1, y1, x2, y2 = button
+adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
+deadline = monotonic() + 65
+while monotonic() < deadline:
+    sleep(2)
+    active = adb('shell', 'dumpsys', 'activity', 'activities')
+    if re.search(rb'(?:mResumedActivity|topResumedActivity).*MainActivity', active):
+        break
+else:
+    screen('stalled')
+    raise RuntimeError('runtime did not recover in the same activity')
+assert before == identity(), 'Java was installed twice'
+assert private('cat', 'app_runtime/jna/version').isdigit()
+assert b'.sc-installing-' not in private('ls', '-a', 'app_runtime')
+Path('evidence/runtime-retry.txt').write_text('OK JNA recovered after one tap, Java 21 unchanged, no pending runtime\n')
+RUNTIME_PY
+}
 PID=""
+retry_runtime=0
+if [ "${SC_PRUEBA:-}" = "extras" ]; then
+  adb shell run-as "$PKG" mkdir -p app_runtime/.sc-installing-jna || exit 1
+  retry_runtime=1
+fi
 for intento in 1 2 3; do
   adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
+  if [ "$retry_runtime" -eq 1 ]; then
+    runtime_retry
+    result=$?
+    if [ "$result" -eq 88 ] && [ "$intento" -lt 3 ]; then continue; fi
+    if [ "$result" -ne 0 ]; then echo "::error::first-run retry failed"; exit 1; fi
+    retry_runtime=0
+  fi
   # Wait for MainActivity (the runtimes are unpacked on first start; that can take a few minutes on the emulator)
   for i in $(seq 1 60); do
     adb shell dumpsys activity activities | grep -q "mResumedActivity.*MainActivity\|topResumedActivity.*MainActivity" && break

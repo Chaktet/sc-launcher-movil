@@ -19,12 +19,14 @@ import org.json.JSONObject
  * libraries (RuntimeFragment, kept but hidden) is shown with a real bar: components done out of the total, the file
  * being unpacked and the time left measured on this phone. When everything is ready the app goes on by itself.
  */
-object ScBienvenida {
-    const val ACTIVO = true
-    private const val URL = "file:///android_asset/sc_ui/bienvenida.html"
+class ScBienvenida(private val activity: SplashActivity) {
+    companion object {
+        const val ACTIVO = true
+        private const val URL = "file:///android_asset/sc_ui/bienvenida.html"
+    }
 
+    // The launcher icon and the import alias can each have a live SplashActivity.
     private var webView: WebView? = null
-    private var owner: SplashActivity? = null
     private var hechos = 0
     private var total = 0
     private var alEmpezar: (() -> Unit)? = null
@@ -32,10 +34,7 @@ object ScBienvenida {
     private var pending: String? = null
 
     @SuppressLint("SetJavaScriptEnabled")
-    @JvmStatic
-    fun mostrar(activity: SplashActivity, empezar: () -> Unit) {
-        if (owner !== activity) owner?.let { cerrar(it) }
-        owner = activity
+    fun mostrar(empezar: () -> Unit) {
         alEmpezar = empezar
         if (webView != null) return
         val wv = WebView(activity)
@@ -58,7 +57,7 @@ object ScBienvenida {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !request.url.toString().startsWith("file:///android_asset/sc_ui/")
         }
-        wv.addJavascriptInterface(Puente(activity), "SCB")
+        wv.addJavascriptInterface(Puente(), "SCB")
         (activity.binding.root as ViewGroup).addView(
             wv, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         )
@@ -68,15 +67,12 @@ object ScBienvenida {
         wv.loadUrl(URL)
     }
 
-    @JvmStatic
     fun visible(): Boolean = webView != null
 
     /** The page is waiting for Android's storage permission screen. */
-    @JvmStatic
     fun permiso() = js("scBienvenida.permiso()")
 
     /** RuntimeFragment: how many components it is going to unpack. */
-    @JvmStatic
     fun empiezaInstalacion(componentes: Int) {
         alEmpezar = null
         total = componentes
@@ -84,17 +80,14 @@ object ScBienvenida {
         js("scBienvenida.esperando(); scBienvenida.progreso(0, $componentes, '')")
     }
 
-    @JvmStatic
     fun detalle(texto: String) = js("scBienvenida.progreso($hechos, $total, ${JSONObject.quote(texto.take(60))})")
 
-    @JvmStatic
     fun componenteListo() {
         val n = ++hechos
         js("scBienvenida.progreso($n, $total, '')")
         if (n >= total) js("scBienvenida.listo()")
     }
 
-    @JvmStatic
     fun error(cause: Throwable, retry: () -> Unit) {
         alEmpezar = retry
         val space = generateSequence(cause) { it.cause }.take(8).any {
@@ -107,10 +100,7 @@ object ScBienvenida {
     }
 
     /** Leaving SplashActivity for the launcher. */
-    @JvmStatic
-    fun cerrar(activity: SplashActivity) {
-        if (activity !== owner) return
-        owner = null
+    fun cerrar() {
         webView?.let { (it.parent as? ViewGroup)?.removeView(it); it.destroy() }
         webView = null
         alEmpezar = null
@@ -128,11 +118,11 @@ object ScBienvenida {
         view.evaluateJavascript("if (window.scBienvenida) { $code }", null)
     }
 
-    private class Puente(private val activity: SplashActivity) {
+    private inner class Puente {
         @JavascriptInterface
         fun empezar() {
             activity.runOnUiThread {
-                if (owner === activity) alEmpezar?.invoke()
+                if (webView != null) alEmpezar?.invoke()
             }
         }
 

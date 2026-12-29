@@ -29,6 +29,7 @@ import com.tungsten.fcl.fragment.RuntimeFragment
 import com.tungsten.fcl.setting.ConfigHolder
 import com.tungsten.fcl.setting.Controllers
 import com.tungsten.fcl.util.LegalAgreement
+import com.tungsten.fcl.sc.ScBienvenida
 import com.tungsten.fcl.util.RuntimeUtils
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fclcore.util.Logging
@@ -49,6 +50,7 @@ import java.util.logging.Level
 
 @SuppressLint("CustomSplashScreen")
 class SplashActivity : FCLActivity() {
+    internal val bienvenida = ScBienvenida(this)
     var lwjgl: Boolean = false
     var cacio: Boolean = false
     var cacio17: Boolean = false
@@ -71,9 +73,9 @@ class SplashActivity : FCLActivity() {
         )
         // SC: first start in our own page (ScBienvenida): «Empezar» accepts the rules and the licence, then permission
         // and the components follow with our progress bar; FCL's welcome, agreement and storage notice are not shown
-        if (com.tungsten.fcl.sc.ScBienvenida.ACTIVO &&
+        if (ScBienvenida.ACTIVO &&
             !(LegalAgreement.isAccepted(this) && sharedPreferences.getBoolean("isAgree", false))) {
-            com.tungsten.fcl.sc.ScBienvenida.mostrar(this) {
+            bienvenida.mostrar {
                 LegalAgreement.accept(this)
                 sharedPreferences.edit { putBoolean("isAgree", true) }
                 checkPermission()
@@ -123,8 +125,8 @@ class SplashActivity : FCLActivity() {
             init()
             return
         }
-        if (com.tungsten.fcl.sc.ScBienvenida.visible()) {
-            com.tungsten.fcl.sc.ScBienvenida.permiso()
+        if (bienvenida.visible()) {
+            bienvenida.permiso()
             requestPermission()
             return
         }
@@ -155,7 +157,7 @@ class SplashActivity : FCLActivity() {
 
     fun start() {
         // SC: components to unpack (first start, or new ones after an update): our page shows the progress
-        if (com.tungsten.fcl.sc.ScBienvenida.ACTIVO && !com.tungsten.fcl.sc.ScBienvenida.visible()) com.tungsten.fcl.sc.ScBienvenida.mostrar(this) {}
+        if (ScBienvenida.ACTIVO && !bienvenida.visible()) bienvenida.mostrar {}
         // init 协程可能在 Activity 转后台（onSaveInstanceState 之后）才恢复，Splash 流程无需保留事务状态，允许状态丢失。
         // 用户协议与隐私政策已在启动流程最前面确认，这里直接进入运行库安装
         supportFragmentManager.beginTransaction()
@@ -165,12 +167,12 @@ class SplashActivity : FCLActivity() {
     }
 
     override fun onDestroy() {
-        com.tungsten.fcl.sc.ScBienvenida.cerrar(this)
+        bienvenida.cerrar()
         super.onDestroy()
     }
 
     fun enterLauncher() {
-        com.tungsten.fcl.sc.ScBienvenida.cerrar(this)
+        bienvenida.cerrar()
         lifecycleScope.launch {
             withContext(Dispatchers.IO) {
                 RendererManager.init(this@SplashActivity)
@@ -278,13 +280,7 @@ class SplashActivity : FCLActivity() {
         try {
             // Omitted runtimes must also stay disabled after a failed version read.
             java8 = true; java17 = true; java25 = true
-            lwjgl = RuntimeUtils.isLatest(
-                FCLPath.LWJGL_DIR + "/3.3.3",
-                "/assets/app_runtime/lwjgl/3.3.3"
-            ) && RuntimeUtils.isLatest(
-                FCLPath.LWJGL_DIR + "/3.4.1",
-                "/assets/app_runtime/lwjgl/3.4.1"
-            )
+            lwjgl = RuntimeUtils.isComponentCurrent(FCLPath.LWJGL_DIR, "/assets/app_runtime/lwjgl")
             cacio = RuntimeUtils.isLatest(
                 FCLPath.CACIOCAVALLO_8_DIR, "/assets/app_runtime/caciocavallo"
             )

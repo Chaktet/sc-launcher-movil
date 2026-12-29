@@ -12,7 +12,6 @@ import androidx.lifecycle.lifecycleScope
 import com.tungsten.fcl.R
 import com.tungsten.fcl.activity.SplashActivity
 import com.tungsten.fcl.databinding.FragmentRuntimeBinding
-import com.tungsten.fcl.sc.ScBienvenida
 import com.tungsten.fcl.sc.ScRuntimeBatch
 import com.tungsten.fcl.util.RuntimeUtils
 import com.tungsten.fclauncher.utils.Architecture
@@ -100,6 +99,7 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
         }
     }
 
+    private val bienvenida get() = (requireActivity() as SplashActivity).bienvenida
     private var batch: ScRuntimeBatch? = null
 
     private fun install() {
@@ -107,7 +107,7 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
         val count = listOf(lwjgl, cacio, cacio17, java8, java17, java21, java25, jna).count { !it }
         if (count == 0) return
         batch = ScRuntimeBatch(count)
-        ScBienvenida.empiezaInstalacion(count)
+        bienvenida.empiezaInstalacion(count)
         bind.apply {
             if (!lwjgl) {
                 launchInstall(lwjglState, lwjglProgress, lwjglDetail, { lwjgl = true }) {
@@ -198,7 +198,7 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
             detail.visibility = View.GONE
             if (error == null) {
                 markDone()
-                ScBienvenida.componenteListo()
+                bienvenida.componenteListo()
             }
             refreshDrawables()
             if (!attempt.finished(error)) return@launch
@@ -206,8 +206,8 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
             val failure = attempt.failure
             if (failure == null) {
                 check()
-            } else if (ScBienvenida.visible()) {
-                ScBienvenida.error(failure) {
+            } else if (bienvenida.visible()) {
+                bienvenida.error(failure) {
                     if (isAdded && view != null && batch == null) onClick(bind.install)
                 }
             } else {
@@ -226,7 +226,7 @@ class RuntimeFragment : FCLFragment(), View.OnClickListener {
             lastUpdateTime = now
             mainHandler.post {
                 if (isAdded && batch === attempt) {
-                    if (!force && attempt.showDetail(SystemClock.elapsedRealtime())) ScBienvenida.detalle(text)
+                    if (!force && attempt.showDetail(SystemClock.elapsedRealtime())) bienvenida.detalle(text)
                     detail.text = text
                     detail.visibility = View.VISIBLE
                 }

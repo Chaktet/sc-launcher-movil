@@ -111,32 +111,54 @@ def identity():
 def screen(label):
     Path('evidence/runtime-' + label + '.png').write_bytes(adb('exec-out', 'screencap', '-p'))
 
-deadline = monotonic() + 215
-button = None
-while monotonic() < deadline:
-    sleep(3)
-    try:
-        adb('shell', 'pidof', package)
-    except CalledProcessError:
-        # Keep the same pre-existing cold-boot retry for a terminated emulator process.
-        sys.exit(88)
-    try:
-        adb('shell', 'uiautomator', 'dump', '/sdcard/sc-runtime.xml')
-        root = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/sc-runtime.xml'))
-    except (CalledProcessError, TimeoutExpired, ElementTree.ParseError):
-        continue
-    for node in root.iter('node'):
-        if node.get('enabled') != 'true':
+def retry_button(timeout, label):
+    deadline = monotonic() + timeout
+    button = None
+    while monotonic() < deadline:
+        sleep(2)
+        try:
+            adb('shell', 'pidof', package)
+        except CalledProcessError:
+            # Keep the same pre-existing cold-boot retry for a terminated emulator process.
+            sys.exit(88)
+        try:
+            adb('shell', 'uiautomator', 'dump', '/sdcard/sc-runtime.xml')
+            root = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/sc-runtime.xml'))
+        except (CalledProcessError, TimeoutExpired, ElementTree.ParseError):
             continue
-        if any('reintentar' in node.get(attr, '').lower() for attr in ('text', 'content-desc')):
-            button = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+        for node in root.iter('node'):
+            if node.get('enabled') != 'true':
+                continue
+            if any('reintentar' in node.get(attr, '').lower() for attr in ('text', 'content-desc')):
+                button = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
+                break
+        if button:
             break
-    if button:
-        break
-screen('error')
-assert button and len(button) == 4, 'runtime retry did not appear'
+    screen(label)
+    assert button and len(button) == 4, 'runtime retry did not appear'
+    return button
+
+button = retry_button(215, 'error')
 before = identity()
 assert before
+# Exercise the second entry point without granting access to a file or importing one.
+# A separate task opens its own first-run page while JNA is still unavailable.
+def active():
+    for line in adb('shell', 'dumpsys', 'activity', 'activities').splitlines():
+        if package.encode() in line and re.search(rb'(?:mResumedActivity|topResumedActivity).*ActivityRecord', line):
+            return line.split(b'ActivityRecord{', 1)[1].split()[0]
+    raise RuntimeError('no active splash activity')
+
+first = active()
+path = 'file:///sdcard/sc-runtime-unused.mrpack'
+adb('shell', 'am', 'start', '-W', '-f', '0x18000000', '-a', 'android.intent.action.VIEW',
+    '-t', 'application/octet-stream', '-d', path, '-p', package)
+retry_button(50, 'import-error')
+assert active() != first, 'import did not open a second activity'
+adb('shell', 'input', 'keyevent', 'KEYCODE_BACK')
+button = retry_button(45, 'original-error')
+assert active() == first, 'import displaced the first retry action'
+assert identity() == before
 private('rmdir', 'app_runtime/.sc-installing-jna')
 x1, y1, x2, y2 = button
 adb('shell', 'input', 'tap', str((x1+x2)//2), str((y1+y2)//2))
@@ -152,7 +174,7 @@ else:
 assert before == identity(), 'Java was installed twice'
 assert private('cat', 'app_runtime/jna/version').isdigit()
 assert b'.sc-installing-' not in private('ls', '-a', 'app_runtime')
-Path('evidence/runtime-retry.txt').write_text('OK JNA recovered after one tap, Java 21 unchanged, no pending runtime\n')
+Path('evidence/runtime-retry.txt').write_text('OK independent import and original error screens, JNA recovered after one tap, Java 21 unchanged, no pending runtime\n')
 RUNTIME_PY
 }
 PID=""

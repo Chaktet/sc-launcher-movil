@@ -20,6 +20,7 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 
@@ -39,6 +40,30 @@ public class RuntimeUtils {
          * 进入某个阶段，参数为 R.string 资源 id。
          */
         void onStage(int resId);
+    }
+
+    // The activity alias for a pack import can open a second splash while the first
+    // is unpacking. Only the fixed app-private component paths ever enter this map.
+    private static final ConcurrentHashMap<String, Object> COMPONENTS = new ConcurrentHashMap<>();
+
+    interface Extract { void run() throws IOException; }
+
+    static void installOnce(String target, String source, Extract work) throws IOException {
+        synchronized (COMPONENTS.computeIfAbsent(target, ignored -> new Object())) {
+            // A previous activity may have finished while this worker was waiting.
+            if (isComponentCurrent(target, source)) return;
+            File marker = beginInstall(target);
+            work.run();
+            finishInstall(marker);
+        }
+    }
+
+    public static boolean isComponentCurrent(String target, String source) throws IOException {
+        if (source.equals("/assets/app_runtime/lwjgl")) {
+            return isLatest(target + "/3.3.3", source + "/3.3.3")
+                    && isLatest(target + "/3.4.1", source + "/3.4.1");
+        }
+        return isLatest(target, source);
     }
 
     public static boolean isLatest(String targetDir, String srcDir) throws IOException {
@@ -89,9 +114,9 @@ public class RuntimeUtils {
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void install(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        File marker = beginInstall(targetDir);
-        copyAssets(context, srcDir, targetDir, listener);
-        finishInstall(marker);
+        installOnce(targetDir, "/assets/" + srcDir, () -> {
+            copyAssets(context, srcDir, targetDir, listener);
+        });
     }
 
     public static void installJna(Context context, String targetDir, String srcDir) throws IOException {
@@ -99,18 +124,18 @@ public class RuntimeUtils {
     }
 
     public static void installJna(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        File marker = beginInstall(targetDir);
-        // assets 按 <版本>/natives/<abi>/libjnidispatch.so 分架构存放，
-        // 将当前架构的 so 复制到 <版本>/ 下，得到运行时加载所需的 libjnidispatch.so 结构
-        String abi = Architecture.archAsStringAndroid(Architecture.getDeviceArchitecture());
-        for (String version : context.getAssets().list(srcDir)) {
-            String nativesDir = srcDir + "/" + version + "/natives/" + abi;
-            if (context.getAssets().list(nativesDir).length > 0) {
-                copyAssets(context, nativesDir, targetDir + "/" + version, listener);
+        installOnce(targetDir, "/assets/" + srcDir, () -> {
+            // assets 按 <版本>/natives/<abi>/libjnidispatch.so 分架构存放，
+            // 将当前架构的 so 复制到 <版本>/ 下，得到运行时加载所需的 libjnidispatch.so 结构
+            String abi = Architecture.archAsStringAndroid(Architecture.getDeviceArchitecture());
+            for (String version : context.getAssets().list(srcDir)) {
+                String nativesDir = srcDir + "/" + version + "/natives/" + abi;
+                if (context.getAssets().list(nativesDir).length > 0) {
+                    copyAssets(context, nativesDir, targetDir + "/" + version, listener);
+                }
             }
-        }
-        copyAssets(context, srcDir + "/version", targetDir + "/version", listener);
-        finishInstall(marker);
+            copyAssets(context, srcDir + "/version", targetDir + "/version", listener);
+        });
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
@@ -120,29 +145,29 @@ public class RuntimeUtils {
 
     @SuppressWarnings("ResultOfMethodCallIgnored")
     public static void installJava(Context context, String targetDir, String srcDir, InstallListener listener) throws IOException {
-        File marker = beginInstall(targetDir);
-        String universalPath = srcDir + "/universal.tar.xz";
-        String archName = "bin-" + Architecture.archAsString(Architecture.getDeviceArchitecture()) + ".tar.xz";
-        String archPath = srcDir + "/" + archName;
-        String version;
-        try (InputStream in = RuntimeUtils.class.getResourceAsStream("/assets/" + srcDir + "/version")) {
-            if (in == null) throw new IOException("Missing Java version");
-            version = IOUtils.readFullyAsString(in);
-        }
-        if (listener != null) {
-            listener.onUpdate("universal.tar.xz");
-        }
-        uncompressTarXZ(context.getAssets().open(universalPath), new File(targetDir), listener);
-        if (listener != null) {
-            listener.onUpdate(archName);
-        }
-        uncompressTarXZ(context.getAssets().open(archPath), new File(targetDir), listener);
-        if (listener != null) {
-            listener.onStage(R.string.splash_runtime_patching);
-        }
-        patchJava(context, targetDir);
-        FileUtils.writeText(new File(targetDir + "/version"), version);
-        finishInstall(marker);
+        installOnce(targetDir, "/assets/" + srcDir, () -> {
+            String universalPath = srcDir + "/universal.tar.xz";
+            String archName = "bin-" + Architecture.archAsString(Architecture.getDeviceArchitecture()) + ".tar.xz";
+            String archPath = srcDir + "/" + archName;
+            String version;
+            try (InputStream in = RuntimeUtils.class.getResourceAsStream("/assets/" + srcDir + "/version")) {
+                if (in == null) throw new IOException("Missing Java version");
+                version = IOUtils.readFullyAsString(in);
+            }
+            if (listener != null) {
+                listener.onUpdate("universal.tar.xz");
+            }
+            uncompressTarXZ(context.getAssets().open(universalPath), new File(targetDir), listener);
+            if (listener != null) {
+                listener.onUpdate(archName);
+            }
+            uncompressTarXZ(context.getAssets().open(archPath), new File(targetDir), listener);
+            if (listener != null) {
+                listener.onStage(R.string.splash_runtime_patching);
+            }
+            patchJava(context, targetDir);
+            FileUtils.writeText(new File(targetDir + "/version"), version);
+        });
     }
 
     @SuppressWarnings("ResultOfMethodCallIgnored")

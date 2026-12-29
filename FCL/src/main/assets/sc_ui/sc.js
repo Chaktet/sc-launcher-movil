@@ -100,26 +100,37 @@
   // ---- Play ----
   // Not enough memory for the chosen modpack: warned once per app start before playing (ScMemoria)
   let avisoMemoriaVisto = false
+  const canLaunch = () => $('zonaProgreso').hidden && $('pCarga').hidden
+  function acceptMemoryWarning(profile) {
+    if (!canLaunch()) return
+    avisoMemoriaVisto = true
+    // Perfil is applied synchronously by ScBridge. Keep the choice and launch together.
+    if (profile) SC.ajuste('perfil', profile)
+    SC.jugar()
+  }
   $('btnJugar').onclick = () => {
-    if (!$('zonaProgreso').hidden || !$('pCarga').hidden) return
+    if (!canLaunch()) return
     estado = leerEstado()
     const aviso = ((estado.ram || {}).pack || {}).aviso
     if (!aviso || avisoMemoriaVisto) return SC.jugar()
-    avisoMemoriaVisto = true
     if (estado.perfil === 'pro' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => { SC.ajuste('perfil', 'movil'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
+      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => acceptMemoryWarning('movil'), acceptMemoryWarning)
     } else if (estado.perfil === 'movil' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar SuperLite', () => { SC.ajuste('perfil', 'lite'); setTimeout(() => SC.jugar(), 150) }, () => SC.jugar())
+      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar SuperLite', () => acceptMemoryWarning('lite'), acceptMemoryWarning)
     } else {
-      dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', () => SC.jugar())
+      dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', acceptMemoryWarning)
     }
   }
   function repair() {
-    if ($('zonaProgreso').hidden && $('pCarga').hidden) SC.reparar()
+    if (canLaunch()) SC.reparar()
   }
   $('btnReparar').onclick = () => dialogo('Reparar archivos', 'Se comprobarán todos los archivos del juego y se volverán a descargar los que estén mal. Tus ajustes y controles no se tocan.',
     'Cancelar', 'Reparar', repair)
-  $('btnReintentar').onclick = () => { $('avisoError').hidden = true; SC.jugar() }
+  $('btnReintentar').onclick = () => {
+    if (!canLaunch()) return
+    $('avisoError').hidden = true
+    SC.jugar()
+  }
   // Support zip (Felix 28-10): logs, crash reports and phone data in one file the player sends us through the
   // share menu (Discord ticket, WhatsApp); the app removes tokens before zipping (ScSoporte)
   function informeSoporte() {
@@ -249,7 +260,7 @@
   window.addEventListener('focus', () => { if (!$('velo').hidden && !$('extras').hidden) pintarExtras() })
 
   // ---- Dialog ----
-  let confirmingRepair = false
+  let confirmingGameAction = false
   let pendingUpdate = null
   function showPendingUpdate() {
     if (!pendingUpdate || !$('velo').hidden || !$('pCarga').hidden) return
@@ -258,7 +269,7 @@
     dialogo(...prompt)
   }
   function dialogo(titulo, texto, no, si, alSi, alNo) {
-    confirmingRepair = alSi === repair
+    confirmingGameAction = alSi === repair || alSi === acceptMemoryWarning || alNo === acceptMemoryWarning
     $('dialogo').classList.remove('conExtras')
     $('extras').hidden = true
     $('dlgTitulo').textContent = titulo; $('dlgTexto').textContent = texto
@@ -374,10 +385,12 @@
   }
   $('btnDetalles').onclick = () => detalles($('pCarga').classList.contains('compact'))
   function lockNavigation() {
-    const busy = !$('pCarga').hidden || !$('zonaProgreso').hidden
-    if (busy && confirmingRepair) $('velo').hidden = true
+    const busy = !canLaunch()
+    if (busy && confirmingGameAction) $('velo').hidden = true
     $('zonaJugar').hidden = busy
-    document.querySelectorAll('#pestanas button, .top button, .note, #btnReparar').forEach((b) => { b.disabled = busy })
+    $('btnCierreJugar').querySelector('span').textContent = $('zonaProgreso').hidden ? 'Volver a jugar' : 'Actualizando…'
+    document.querySelectorAll('#pestanas button, .top button, .note, #btnReparar, #btnJugar, #btnReintentar, #btnCierreJugar, #btnCierreSeguro')
+      .forEach((b) => { b.disabled = busy })
   }
   function modoCarga(on) {
     document.body.classList.toggle('cargando', on)
@@ -455,13 +468,19 @@
     $('btnCierreSeguro').hidden = !(j.seguidos >= 2)
   }
   function cierraCierre() { document.body.classList.remove('cerrado'); $('pCierre').hidden = true; pestana('jugar'); window.dispatchEvent(new Event('sc-layout')) }
-  $('btnCierreJugar').onclick = () => { cierraCierre(); $('btnJugar').click() }
+  function replay(safe) {
+    if (!canLaunch() || $('pCierre').hidden) return
+    if (safe && SC.modoSeguro) SC.modoSeguro()
+    cierraCierre()
+    $('btnJugar').click()
+  }
+  $('btnCierreJugar').onclick = () => replay(false)
   $('btnCierreInforme').onclick = () => {
     if (cierre && SC.enviarInformeCierre) SC.enviarInformeCierre(cierre.causa || 'otro', String(cierre.codigo))
     $('btnCierreInforme').disabled = true; $('btnCierreInforme').textContent = 'Informe enviado'
   }
   $('btnCierreDetalles').onclick = () => { $('cierreDetalles').hidden = !$('cierreDetalles').hidden }
-  $('btnCierreSeguro').onclick = () => { if (SC.modoSeguro) SC.modoSeguro(); cierraCierre(); $('btnJugar').click() }
+  $('btnCierreSeguro').onclick = () => replay(true)
 
   // ---- Called from Java ----
   window.scApp = {

@@ -8,22 +8,30 @@
 <link rel="stylesheet" href="sc.css">
 <style>
   #bvCuerpo { flex: 1; min-height: 0; display: grid; grid-template-columns: 190px 1fr; grid-template-rows: 1fr auto; padding: 18px 24px 12px; margin-bottom: 12px; }
-  #bvEmblema { align-self: center; justify-self: center; width: 130px; height: 130px; position: relative; background: radial-gradient(circle at 35% 30%, #DDF3FF 0 10%, #5FB7F0 11% 34%, #1E73C8 35% 62%, #0D3F7A 63%); border-radius: 50%; box-shadow: 0 0 0 6px var(--pk-ink), 0 0 0 12px var(--pk-cream), 0 0 0 16px var(--pk-ink); }
-  #bvEmblema::after { content: ''; position: absolute; right: -26px; top: -22px; width: 26px; height: 26px; background: var(--pk-gold); clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%); }
+  #bvEmblema { align-self: center; justify-self: center; width: 138px; height: 138px; border-radius: 50%; background: radial-gradient(circle, #164777, #09203f 72%); box-shadow: 0 0 0 3px #75dafa, 0 0 0 6px #09203f; }
+  #bvEmblema img { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
   #bvDatos { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-left: 10px; }
   #bvTitulo { font: 400 22px/30px var(--pk-font-pixel); text-transform: uppercase; color: var(--pk-ink); }
   #bvLema { font: 400 18px/24px var(--pk-font-body); margin-bottom: 8px; }
   .bvFila { display: flex; justify-content: space-between; gap: 10px; font: 700 17px/23px var(--pk-font-body); }
   #bvPista { height: 20px; background: var(--pk-paper); box-shadow: inset 0 0 0 2px var(--pk-ink); padding: 3px; overflow: hidden; }
   #bvRelleno { height: 100%; width: 0; background: var(--pk-blue-deep); }
-  #bvDetalle { font: 400 15px/20px var(--pk-font-body); min-height: 20px; }
+  #bvDetalle { font: 400 15px/20px var(--pk-font-body); min-height: 20px; overflow-wrap: anywhere; }
   #bvPie { grid-column: 1 / 3; display: flex; align-items: center; gap: 16px; padding-top: 10px; margin-top: 10px; border-top: 2px solid var(--pk-tab); }
   #bvPie > div { flex: 1; font: 400 15px/18px var(--pk-font-body); }
   #bvPie .enlaces { display: flex; gap: 18px; margin-top: 4px; }
-  #bvPie .enlaces button { font: 700 15px/20px var(--pk-font-body); text-decoration: underline; background: none; color: var(--pk-ink); min-height: 30px; }
+  #bvPie .enlaces button { font: 700 15px/20px var(--pk-font-body); text-decoration: underline; background: none; color: var(--pk-ink); min-height: 46px; }
   #btnEmpezar { min-width: 170px; min-height: 47px; font-size: 19px; }
   #btnEmpezar:disabled { --bg: #D5DEE4; --fg: #52647A; }
-  @media (max-width: 720px) { #bvCuerpo { grid-template-columns: 130px 1fr; } #bvEmblema { width: 96px; height: 96px; } #bvTitulo { font-size: 17px; line-height: 23px; } }
+  #pie { height: 46px; }
+  #pieWeb { min-height: 42px; }
+  @media (max-height: 420px) {
+    #bvCuerpo { padding-block: 10px 4px; }
+    #bvDatos { gap: 4px; }
+    #bvPie { padding-top: 4px; margin-top: 4px; }
+    #bvDetalle { max-height: 40px; overflow-y: auto; }
+  }
+  @media (max-width: 820px) { #bvCuerpo { grid-template-columns: 130px 1fr; } #bvEmblema { width: 96px; height: 96px; } #bvTitulo { font-size: 17px; line-height: 23px; } }
 </style>
 </head>
 <body>
@@ -39,12 +47,12 @@
   </header>
   <section class="vista">
     <div id="bvCuerpo" class="sc2Frame">
-      <div id="bvEmblema" aria-hidden="true"></div>
+      <div id="bvEmblema" aria-hidden="true"><img src="img/insignia.png" alt=""></div>
       <div id="bvDatos">
         <h1 class="pixel" id="bvTitulo">¡Bienvenido a Servidor Cobblemon!</h1>
         <p id="bvLema">Tu aventura en el servidor, desde tu móvil.</p>
-        <div class="bvFila"><strong id="bvEtapa">Pulsa «Empezar» para preparar la app</strong><strong id="bvPct"></strong></div>
-        <div id="bvPista"><div id="bvRelleno"></div></div>
+        <div class="bvFila"><strong id="bvEtapa" role="status">Pulsa «Empezar» para preparar la app</strong><strong id="bvPct"></strong></div>
+        <div id="bvPista" role="progressbar" aria-labelledby="bvEtapa"><div id="bvRelleno"></div></div>
         <span id="bvDetalle">La primera vez prepara Java y las bibliotecas del juego (un minuto aproximadamente).</span>
       </div>
       <div id="bvPie">
@@ -83,6 +91,8 @@
       const pct = known ? Math.min(100, Math.round(hechos * 100 / total)) : 0
       $('bvEtapa').textContent = 'Preparando Java y las bibliotecas'
       $('bvPista').classList.toggle('sinDato', !known)
+      if (known) $('bvPista').setAttribute('aria-valuenow', String(pct))
+      else $('bvPista').removeAttribute('aria-valuenow')
       $('bvRelleno').style.width = known ? pct + '%' : ''
       $('bvPct').textContent = known ? pct + ' %' : ''
       let t = ''
@@ -92,9 +102,10 @@
       }
       $('bvDetalle').textContent = 'Primera preparación · ' + hechos + ' de ' + total + t + (detalle ? ' · ' + detalle : '')
     },
-    listo () { $('bvPista').classList.remove('sinDato'); $('bvRelleno').style.width = '100%'; $('bvPct').textContent = '100 %'; $('bvEtapa').textContent = 'Todo listo para empezar' },
+    listo () { $('bvPista').setAttribute('aria-valuenow', '100'); $('bvPista').classList.remove('sinDato'); $('bvRelleno').style.width = '100%'; $('bvPct').textContent = '100 %'; $('bvEtapa').textContent = 'Todo listo para empezar' },
     error (texto) {
       inicio = 0
+      $('bvPista').removeAttribute('aria-valuenow')
       $('bvPista').classList.remove('sinDato')
       $('bvRelleno').style.width = '0%'
       $('bvPct').textContent = ''

@@ -8,7 +8,9 @@
   function ajusta() {
     const w = window.innerWidth, h = window.innerHeight, b = document.body
     if (!b || !w || !h) return
-    const s = Math.max(MIN, Math.min(1, w / REF_W, h / REF_H))
+    // The port adapts directly to the viewport. Legacy screens keep their reference size.
+    const port = b.classList.contains('home') && !b.classList.contains('details') && !b.classList.contains('cerrado')
+    const s = port ? 1 : Math.max(MIN, Math.min(1, w / REF_W, h / REF_H))
     if (s >= 1) { b.style.removeProperty('width'); b.style.removeProperty('height'); b.style.removeProperty('transform'); return }
     b.style.width = (w / s) + 'px'
     b.style.height = (h / s) + 'px'
@@ -16,6 +18,7 @@
     b.style.transform = 'scale(' + s + ')'
   }
   ajusta()
+  window.addEventListener('sc-layout', ajusta)
   window.addEventListener('resize', ajusta)
   document.addEventListener('DOMContentLoaded', ajusta)
 })()

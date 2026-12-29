@@ -1,18 +1,19 @@
 <!doctype html>
-<!-- SC Launcher (Android) · UI layer drawn on top of FCL's MainActivity.
-     Same PokéNav design as the desktop launcher 1.17.8 (sc-launcher/app/assets/css/scpokenav.css),
-     re-laid-out for a landscape phone (approved mockups: docs/sc-diseno/). Talks to Java through window.SC. -->
+<!-- SC Launcher · Android WebView, native actions through window.SC. -->
 <html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="stylesheet" href="sc.css">
+<link rel="stylesheet" href="puerto.css">
+<link rel="stylesheet" href="entrada.css">
 </head>
 <body>
 <script src="escala.js"></script>
+<script src="entrada.js"></script>
 <div id="carcasa">
 
-  <!-- Header: lens + lights, brand, account -->
+  <!-- Header: Account screens -->
   <header id="cab">
     <div id="marca">
       <span id="lente" aria-hidden="true"></span>
@@ -20,10 +21,6 @@
       <img id="sello" src="img/sello.png" alt="">
       <span id="marcaTexto"><span id="marcaKicker">Servidor</span><span id="marcaNombre">Cobblemon</span></span>
     </div>
-    <button id="cuentaFicha" type="button" hidden>
-      <span id="avatar"><img id="avatarCabeza" alt="" hidden></span>
-      <span id="cuentaMeta"><span id="cuentaNombre"></span><span id="cuentaRol">Cambiar cuenta</span></span>
-    </button>
   </header>
 
   <!-- ===== Account choice (m1) ===== -->
@@ -72,44 +69,100 @@
 
   <!-- ===== Main (m3/m4/m6) ===== -->
   <section id="vInicio" class="vista" hidden>
-    <nav id="pestanas">
-      <button class="pestana" data-p="jugar" aria-current="page" type="button">Jugar</button>
-      <button class="pestana" data-p="eventos" type="button">Eventos</button>
-      <button class="pestana" data-p="novedades" type="button"><span>Novedades</span><span id="alertaNov" hidden></span></button>
-      <button class="pestana" data-p="ajustes" type="button">Ajustes</button>
-    </nav>
+    <div class="sc-scene" aria-hidden="true">
+      <div class="sc-world"><div class="sc-companion"><img alt="" src="img/squirtle.webp"></div></div>
+    </div>
+    <aside id="pestanas" class="console">
+      <div id="emblem"><img src="img/insignia.png" alt="SC"></div>
+      <nav aria-label="Secciones">
+        <button class="pestana" data-p="jugar" aria-current="page" type="button"><img src="img/pokenav/jugar.png" alt=""><span>Inicio</span></button>
+        <button class="pestana" data-p="eventos" type="button"><img src="img/pokenav/eventos.png" alt=""><span>Eventos</span></button>
+        <button class="pestana" data-p="novedades" type="button"><img src="img/pokenav/novedades.png" alt=""><span>Novedades</span><i id="alertaNov" hidden></i></button>
+        <button class="pestana" data-p="galeria" type="button"><img src="img/pokenav/galeria.png" alt=""><span>Galería</span></button>
+        <button class="pestana" data-p="ajustes" type="button"><img src="img/pokenav/ajustes.png" alt=""><span>Ajustes</span></button>
+      </nav>
+      <button class="pestana" data-p="ayuda" type="button"><img src="img/pokenav/reparar.png" alt=""><span>Ayuda</span></button>
+    </aside>
+    <header class="top">
+      <div class="links">
+        <button data-url="https://servidorcobblemon.es" type="button">Web</button>
+        <button data-url="https://servidorcobblemon.es/tienda" type="button">Tienda</button>
+        <button data-url="https://discord.gg/servidorcobblemon" type="button">Discord</button>
+      </div>
+      <button id="cuentaFicha" class="user" type="button" title="Cambiar cuenta">
+        <span id="avatar"><img id="avatarCabeza" alt="" hidden></span>
+        <span id="cuentaNombre"></span><i></i>
+      </button>
+    </header>
 
-    <div id="pantalla" class="pantalla">
-      <!-- Preparing the game (Codex design 27-10, approved): replaces FCL's launch dialog -->
-      <div class="panelP" id="pCarga" hidden>
-        <div id="cargaCuerpo" class="sc2Frame">
-          <div id="cargaPasos">
-            <span class="kicker rojo">Preparando tu partida</span>
-            <ol id="listaPasos">
-              <li>Comprobando el modpack</li>
-              <li>Descargando mods</li>
-              <li>Preparando Java</li>
-              <li>Recursos de Minecraft<small>(sonidos, idiomas)</small></li>
-              <li>Iniciando sesión</li>
-              <li>Abriendo el juego</li>
-            </ol>
+    <div id="pantalla">
+      <div id="pJugar">
+        <main>
+          <div class="content">
+            <div class="sign">
+              <div class="tag"><div aria-hidden="true"></div>Servidor</div>
+              <h1>Cobblemon</h1>
+              <div class="regions" id="listaRegiones"><span>Comprobando…</span></div>
+            </div>
+            <section id="controls" aria-label="Preparar el juego">
+              <div class="slot ready" id="zonaJugar">
+                <button id="btnJugar" type="button"><img src="img/pokenav/jugar.png" alt=""><span>Jugar</span><b aria-hidden="true"></b></button>
+                <button class="tune" id="perfil" type="button"><img src="img/pokenav/ajustes.png" alt=""><span id="perfilModo"></span><i></i></button>
+              </div>
+              <div id="zonaProgreso" hidden>
+                <div id="progCab"><span id="progTexto">Preparando…</span><span id="progDetalle"></span><span id="progPct"></span></div>
+                <div id="progPista"><div id="progRelleno"></div></div>
+              </div>
+              <div id="pCarga" hidden>
+                <div id="cargaCuerpo" class="sc2Frame">
+                  <div id="cargaPasos">
+                    <span class="kicker rojo">Preparando tu partida</span>
+                    <ol id="listaPasos">
+                      <li>Comprobando el modpack</li>
+                      <li>Descargando mods</li>
+                      <li>Preparando Java</li>
+                      <li>Recursos de Minecraft<small>(sonidos, idiomas)</small></li>
+                      <li>Iniciando sesión</li>
+                      <li>Abriendo el juego</li>
+                    </ol>
+                  </div>
+                  <div id="cargaDatos">
+                    <h1 class="pixel" id="cargaTitulo">Preparando…</h1>
+                    <div class="cargaFila"><strong id="cargaEtapa"></strong><strong id="cargaPct"></strong></div>
+                    <div class="cargaPista" id="cargaPista" role="progressbar" aria-label="Progreso de la fase"><div id="cargaRelleno"></div></div>
+                    <div class="metrics">
+                      <span id="cargaCuenta"></span>
+                      <strong id="cargaVel">Calculando el tiempo restante</strong>
+                    </div>
+                    <div id="cargaParada" hidden><span class="icoAviso" aria-hidden="true"></span><strong>Comprueba tu conexión y pulsa Reintentar.</strong></div>
+                    <div class="cargaFila"><strong>Progreso total</strong><strong id="cargaPaso"></strong></div>
+                    <div class="cargaPista fina"><div id="cargaRellenoTotal"></div></div>
+                  </div>
+                  <div id="cargaPie">
+                    <span class="icoAviso" aria-hidden="true"></span>
+                    <div><strong>No cierres la app ni apagues la pantalla.</strong><span>El launcher aprovecha los archivos que ya tienes.</span></div>
+                    <button id="btnDetalles" aria-controls="cargaPasos" class="btn" type="button">Ver detalles</button>
+                    <button id="btnCargaReintentar" class="btn btnAzul" type="button" hidden>Reintentar</button>
+                    <button id="btnCargaCancelar" class="btn" type="button" hidden>Cancelar</button>
+                  </div>
+                </div>
+              </div>
+            </section>
           </div>
-          <div id="cargaDatos">
-            <h1 class="pixel" id="cargaTitulo">Preparando…</h1>
-            <div class="cargaFila"><strong id="cargaEtapa"></strong><strong id="cargaPct"></strong></div>
-            <div class="cargaPista" id="cargaPista"><div id="cargaRelleno"></div></div>
-            <span id="cargaCuenta"></span>
-            <strong id="cargaVel">Calculando el tiempo restante</strong>
-            <div id="cargaParada" hidden><span class="icoAviso" aria-hidden="true"></span><strong>Comprueba tu conexión y pulsa Reintentar.</strong></div>
-            <div class="cargaFila"><strong>Progreso total</strong><strong id="cargaPaso"></strong></div>
-            <div class="cargaPista fina"><div id="cargaRellenoTotal"></div></div>
-          </div>
-          <div id="cargaPie">
-            <span class="icoAviso" aria-hidden="true"></span>
-            <div><strong>No cierres la app ni apagues la pantalla.</strong><span>El launcher aprovecha los archivos que ya tienes.</span></div>
-            <button id="btnCargaReintentar" class="btn btnAzul" type="button" hidden>Reintentar</button>
-            <button id="btnCargaCancelar" class="btn" type="button" hidden>Cancelar</button>
-          </div>
+        </main>
+        <button id="tarjetaEvento" class="note" type="button" hidden>
+          <img src="img/pokenav/eventos.png" alt="">
+          <span><small id="evKicker">Próximo evento</small><strong id="evTitulo"></strong><em id="evCuenta"></em></span><i></i>
+        </button>
+        <button id="tarjetaNovedad" class="note" type="button">
+          <img src="img/pokenav/novedades.png" alt="">
+          <span><small>Novedades</small><strong id="novTitulo">Novedades del servidor</strong></span><i></i>
+        </button>
+        <div id="avisoError" class="sc2Frame" hidden>
+          <span class="etiquetaError">Error</span>
+          <div><strong id="errTitulo"></strong><span id="errTexto"></span></div>
+          <button id="btnErrSoporte" class="btn" type="button">Informe</button>
+          <button id="btnReintentar" class="btn" type="button">Reintentar</button>
         </div>
       </div>
       <!-- The game closed with an error (Codex design 27-10, approved): replaces FCL's crash screen -->
@@ -134,53 +187,6 @@
           <pre id="cierreDetalles" hidden></pre>
         </div>
       </div>
-      <!-- Jugar -->
-      <div class="panelP" id="pJugar">
-        <div id="heroe" class="sc2Frame">
-          <div id="heroeFoto" style="background-image:url(img/portada.webp)"></div>
-          <span class="kicker rojo">Minecraft × Pokémon</span>
-          <h1 class="pixel" id="heroeTitulo">Tu aventura, a un clic.</h1>
-        </div>
-        <div id="filaJugar">
-          <div id="panelJugar" class="sc2Frame">
-            <div id="regiones">
-              <span class="kicker">Regiones en línea</span>
-              <div id="listaRegiones"><span class="regionCargando">Comprobando…</span></div>
-            </div>
-            <div id="perfil">
-              <span id="perfilNombre">Servidor Cobblemon · Móvil</span>
-              <span id="perfilDetalle"></span>
-            </div>
-            <div id="zonaJugar">
-              <button id="btnJugar" type="button"><span>Jugar</span></button>
-              <button id="btnReparar" class="btn btnIcono" type="button"><span class="ico icoReparar"></span>Reparar archivos</button>
-            </div>
-            <div id="zonaProgreso" hidden>
-              <div id="progCab"><span id="progTexto">Preparando…</span><span id="progDetalle"></span><span id="progPct"></span></div>
-              <div id="progPista"><div id="progRelleno"></div></div>
-            </div>
-          </div>
-          <div id="columnaDer">
-            <div id="tarjetaEvento" class="sc2Frame" hidden>
-              <span class="kicker verde" id="evKicker">Próximo evento</span>
-              <span class="evTitulo" id="evTitulo"></span>
-              <span class="evCuenta" id="evCuenta"></span>
-              <button id="btnCalendario" class="btnCuadrado" type="button" aria-label="Ver eventos"><span class="ico icoCalendario"></span></button>
-            </div>
-            <button id="tarjetaNovedad" class="sc2Frame" type="button">
-              <span class="kicker rojo"><span class="estrella" aria-hidden="true"></span>La gran novedad del servidor</span>
-              <span class="novTitulo" id="novTitulo">Novedades del servidor</span>
-              <span class="flecha" aria-hidden="true"></span>
-            </button>
-          </div>
-        </div>
-        <div id="avisoError" class="sc2Frame" hidden>
-          <span class="etiquetaError">Error</span>
-          <div><strong id="errTitulo"></strong><span id="errTexto"></span></div>
-          <button id="btnErrSoporte" class="btn" type="button">Informe</button>
-          <button id="btnReintentar" class="btn" type="button">Reintentar</button>
-        </div>
-      </div>
 
       <!-- Eventos -->
       <div class="panelP" id="pEventos" hidden>
@@ -198,62 +204,83 @@
         </div>
       </div>
 
+      <div class="panelP" id="pGaleria" hidden>
+        <figure>
+          <div class="landscape"><div class="sc-companion"><img alt="Squirtle" src="img/squirtle.webp"></div></div>
+          <figcaption>Puerto de la Liga · Fondo de inicio</figcaption>
+        </figure>
+      </div>
+      <div class="panelP" id="pAyuda" hidden>
+        <div class="sc2Frame help">
+          <h2 class="pixel tituloVista">Ayuda · SC Launcher <span id="verBadge"></span></h2>
+          <p>Si falla la descarga, comprueba tu conexión y repara los archivos del juego. Tus ajustes y controles se conservan.</p>
+          <button id="btnReparar" class="btn btnAzul" type="button">Reparar archivos</button>
+          <p>Si el fallo continúa, crea un informe y adjúntalo a un ticket de Discord.</p>
+          <div class="ajBotones">
+            <button id="btnAyudaInforme" class="btn" type="button">Informe para soporte</button>
+            <button class="btn" type="button" data-url="https://discord.gg/servidorcobblemon">Discord</button>
+          </div>
+        </div>
+      </div>
       <!-- Ajustes (m6) -->
       <div class="panelP" id="pAjustes" hidden>
+        <div class="ajCab">
+          <h2 class="pixel tituloVista">Ajustes</h2>
+          <input id="buscar" class="campo" type="search" autocomplete="off" placeholder="Buscar en ajustes" aria-label="Buscar en ajustes">
+        </div>
+        <p id="sinAjustes" role="status" hidden>Sin resultados. Prueba con «RAM», «voz» o «mapa».</p>
         <div id="ajustesRejilla">
           <div class="ajCol sc2Frame">
-            <div class="ajFila">
-              <span class="ajEtiqueta">Memoria RAM · <span class="ajValor" id="ramValor">Automática</span></span>
-              <label class="ajCheck"><input id="ramAuto" type="checkbox"> Automática</label>
+            <div data-tags="perfil mods modpack lite pro automatico rendimiento extras voz emotes mapa minimapa mundo idioma botones microfono">
+              <strong id="perfilNombre"></strong>
+              <span id="perfilDetalle"></span>
+              <div class="ajBotones">
+              <select id="selPerfil" class="campo" aria-label="Modpack">
+                <option value="auto">Automático</option>
+                <option value="lite">SuperLite</option>
+                <option value="movil">Lite</option>
+                <option value="pro">PRO</option>
+              </select>
+              <button id="btnExtras" class="btn" type="button">Extras</button>
+              </div>
             </div>
-            <input id="ramSlider" type="range" min="1024" max="4096" step="256">
-            <span class="ajAviso" id="ramAviso" hidden></span>
-            <span class="ajEtiqueta">Renderizador</span>
-            <select id="selRender" class="campo"></select>
-            <label class="ajCheck"><input id="chkBateria" type="checkbox"> Ahorrar batería (máx. 30 FPS)</label>
+            <div data-tags="memoria ram automatica rendimiento">
+              <div class="ajFila">
+                <span class="ajEtiqueta">Memoria RAM · <span class="ajValor" id="ramValor">Automática</span></span>
+                <label class="ajCheck"><input id="ramAuto" type="checkbox"> Automática</label>
+              </div>
+              <input aria-label="Memoria RAM en MB" id="ramSlider" type="range" min="1024" max="4096" step="256">
+              <span class="ajAviso" id="ramAviso" hidden></span>
+            </div>
+            <div data-tags="renderizador grafica gpu">
+              <span class="ajEtiqueta">Renderizador</span>
+              <select id="selRender" class="campo" aria-label="Renderizador"></select>
+            </div>
+            <label class="ajCheck" data-tags="ahorro bateria fps"><input id="chkBateria" type="checkbox"> Ahorrar batería (máx. 30 FPS)</label>
+            <button id="btnAvanzado" data-tags="avanzado" class="btn" type="button">Avanzado</button>
           </div>
           <div class="ajCol sc2Frame">
-            <div class="ajFila"><span class="ajEtiqueta">Idioma</span>
-            <select id="selIdioma" class="campo">
+            <div class="ajFila" data-tags="idioma español english"><span class="ajEtiqueta">Idioma</span>
+            <select id="selIdioma" aria-label="Idioma" class="campo">
               <option value="12">Español</option>
               <option value="1">English</option>
             </select></div>
-            <label class="ajCheck"><input id="chkAvisos" type="checkbox"> Enviar errores anónimos (para arreglarlos)</label>
-            <label class="ajCheck"><input id="chkEventos" type="checkbox"> Avisos de eventos y reinicios en el móvil</label>
-            <div class="regla"></div>
-            <div class="ajFila">
+            <label class="ajCheck" data-tags="enviar errores anonimos"><input id="chkAvisos" type="checkbox"> Enviar errores anónimos (para arreglarlos)</label>
+            <label class="ajCheck" data-tags="avisos eventos reinicios notificaciones"><input id="chkEventos" type="checkbox"> Avisos de eventos y reinicios en el móvil</label>
+            <label class="ajCheck" data-tags="animacion entrada escudo movimiento"><input id="chkMovimiento" type="checkbox"> Animación de inicio</label>
+            <div class="ajFila" data-tags="cuenta cerrar sesion">
               <span class="ajCuentaBloque"><span class="ajEtiqueta">Cuenta</span><span id="ajCuenta" class="ajCuenta"></span></span>
               <button id="btnCerrarSesion" class="btn btnRojo" type="button">Cerrar sesión</button>
             </div>
-            <div class="ajBotones">
+            <div class="ajBotones" data-tags="ayuda informe soporte acerca de version creditos licencia">
               <button id="btnSoporte" class="btn" type="button">Informe para soporte</button>
               <button id="btnAcerca" class="btn" type="button">Acerca de</button>
             </div>
             <span id="ajAcerca" class="ajAcerca" hidden>SC Launcher <span id="verApp"></span> · Basado en FoldCraftLauncher (FCL-Team), HMCL y Amethyst/PojavLauncher · Licencia GPL-3.0 · github.com/Chaktet/sc-launcher-movil</span>
           </div>
-          <div class="ajCol sc2Frame ajColIzqAbajo">
-            <select id="selPerfil" class="campo" aria-label="Modpack">
-              <option value="auto">Automático</option>
-              <option value="lite">SuperLite</option>
-              <option value="movil">Lite</option>
-              <option value="pro">PRO</option>
-            </select>
-            <button id="btnExtras" class="btn" type="button">Extras</button>
-            <button id="btnAvanzado" class="btn" type="button">Avanzado</button>
-          </div>
         </div>
       </div>
     </div>
-
-    <footer id="pie">
-      <span id="verBadge"></span>
-      <button id="pieWeb" class="enlaceCrema" type="button">servidorcobblemon.es</button>
-      <div id="pieLinks">
-        <button class="btn btnPie" data-url="https://servidorcobblemon.es" type="button">Web</button>
-        <button class="btn btnPie btnOro" data-url="https://servidorcobblemon.es/tienda" type="button">Tienda</button>
-        <button class="btn btnPie" data-url="https://discord.gg/servidorcobblemon" type="button">Discord</button>
-      </div>
-    </footer>
   </section>
 
   <!-- Dialog (m5 style) -->

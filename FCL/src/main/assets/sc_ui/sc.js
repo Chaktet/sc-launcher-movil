@@ -33,11 +33,18 @@
   // ---- Views ----
   function mostrar(vista) {
     for (const v of ['vCuenta', 'vNoPremium', 'vInicio']) $(v).hidden = v !== vista
-    $('cuentaFicha').hidden = vista !== 'vInicio'
+    document.body.classList.toggle('home', vista === 'vInicio')
+    window.dispatchEvent(new Event('sc-layout'))
   }
   function pestana(p) {
-    document.querySelectorAll('.pestana').forEach((b) => b.toggleAttribute('aria-current', b.dataset.p === p))
-    for (const [id, k] of [['pJugar', 'jugar'], ['pEventos', 'eventos'], ['pNovedades', 'novedades'], ['pAjustes', 'ajustes']]) $(id).hidden = k !== p
+    document.querySelectorAll('.pestana').forEach((b) => {
+      if (b.dataset.p === p) b.setAttribute('aria-current', 'page')
+      else b.removeAttribute('aria-current')
+    })
+    for (const id of ['pJugar', 'pEventos', 'pNovedades', 'pAjustes', 'pGaleria', 'pAyuda']) {
+      $(id).hidden = id.slice(1).toLowerCase() !== p
+    }
+    if (p === 'ajustes') { $('buscar').value = ''; filtrar() }
     if (p === 'novedades') { $('alertaNov').hidden = true; try { localStorage.setItem('scNovVista', ultimaNov) } catch (e) {} }
   }
 
@@ -85,8 +92,8 @@
   // ---- Tabs, links ----
   document.querySelectorAll('.pestana').forEach((b) => { b.onclick = () => pestana(b.dataset.p) })
   document.querySelectorAll('[data-url]').forEach((b) => { b.onclick = () => SC.abrir(b.dataset.url) })
-  $('pieWeb').onclick = () => SC.abrir('https://servidorcobblemon.es')
-  $('btnCalendario').onclick = () => pestana('eventos')
+  $('perfil').onclick = () => pestana('ajustes')
+  $('tarjetaEvento').onclick = () => pestana('eventos')
   $('tarjetaNovedad').onclick = () => pestana('novedades')
   $('btnAvanzado').onclick = () => SC.avanzado()
 
@@ -117,11 +124,44 @@
       'Cancelar', 'Crear informe', () => { if (SC.informeSoporte) SC.informeSoporte() })
   }
   $('btnSoporte').onclick = informeSoporte
+  $('btnAyudaInforme').onclick = informeSoporte
   $('btnErrSoporte').onclick = informeSoporte
   $('btnCierreSoporte').onclick = informeSoporte
   $('btnAcerca').onclick = () => dialogo('Acerca de', $('ajAcerca').textContent.split(' · ').join('\n'), '', 'Entendido', null)
 
   // ---- Settings ----
+  const normaliza = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  function filtrar() {
+    const keys = normaliza($('buscar').value.trim()).split(/\s+/)
+    let count = 0
+    document.querySelectorAll('#ajustesRejilla .ajCol').forEach((column) => {
+      let visible = false
+      column.querySelectorAll('[data-tags]').forEach((group) => {
+        const tags = normaliza(group.dataset.tags)
+        group.hidden = !keys.every((key) => tags.includes(key))
+        if (!group.hidden) visible = true
+      })
+      column.hidden = !visible
+      column.scrollTop = 0
+      if (visible) count++
+    })
+    $('sinAjustes').hidden = count > 0
+    $('ajustesRejilla').hidden = !count
+  }
+  $('buscar').oninput = filtrar
+  $('buscar').onkeydown = (event) => { if (event.key === 'Enter') $('buscar').blur() }
+  function motionSetting() {
+    const input = $('chkMovimiento')
+    try {
+      const value = localStorage.getItem('scMotion')
+      input.checked = (value === null ? localStorage.getItem('winterMotion') : value) !== 'off'
+      input.onchange = () => {
+        try { localStorage.setItem('scMotion', input.checked ? 'on' : 'off') }
+        catch (_) { input.checked = !input.checked; input.disabled = true }
+      }
+    } catch (_) { input.disabled = true }
+  }
+  motionSetting()
   function pintarAjustes() {
     const r = estado.ram || {}
     const s = $('ramSlider')
@@ -130,6 +170,10 @@
     $('ramAuto').checked = !!r.auto
     s.disabled = !!r.auto
     const pack = r.pack || {}
+    const mem = Number(r.auto ? pack.usada : r.max)
+    const mode = estado.perfilAuto ? 'Automático' : 'Manual'
+    const gb = Number((mem / 1024).toFixed(2)).toLocaleString('es-ES')
+    $('perfilModo').textContent = mode + (mem > 0 ? ' · ' + gb + ' GB de RAM' : '')
     $('ramValor').textContent = r.auto ? 'Automática' + (pack.usada ? ' (' + pack.usada + ' MB)' : '') : (s.value + ' MB')
     $('ramAviso').textContent = pack.aviso || ''; $('ramAviso').hidden = !pack.aviso
     const sel = $('selRender'); sel.innerHTML = ''
@@ -223,12 +267,13 @@
   function pintarEvento() {
     const ahora = Date.now()
     const prox = eventos.filter((e) => (e.fin || e.inicio) > ahora).sort((a, b) => a.inicio - b.inicio)[0]
+    $('tarjetaNovedad').hidden = !!prox
     if (!prox) { $('tarjetaEvento').hidden = true; return }
     $('tarjetaEvento').hidden = false
     const enCurso = prox.inicio <= ahora
     $('evKicker').textContent = enCurso ? 'Evento en curso' : 'Próximo evento'
     $('evTitulo').textContent = prox.nombre || ''
-    $('evCuenta').textContent = enCurso ? (prox.region || '') : restante(prox.inicio - ahora)
+    $('evCuenta').textContent = [prox.region, enCurso ? '' : restante(prox.inicio - ahora)].filter(Boolean).join(' · ')
   }
   async function cargarEstado() {
     try {
@@ -240,10 +285,15 @@
         const v = document.createElement('span')
         if (r.online) {
           v.textContent = String(r.jugadores)
-          const t = document.createElement('small'); t.className = 'regJug'; t.textContent = ' jugadores'; v.appendChild(t)
           v.title = r.jugadores + ' jugadores'
         } else v.textContent = 'Reinicio'
         fila.append(n, v); caja.appendChild(fila)
+      }
+      if (!caja.children.length) caja.textContent = 'Sin datos de regiones'
+      else if (j.regiones.every((r) => r.online)) {
+        const status = document.createElement('small')
+        status.textContent = 'en línea'
+        caja.appendChild(status)
       }
       eventos = [...(j.eventos || []), ...(j.fijos || [])].filter((e) => e && e.inicio)
       // phone reminders 15 min before each event, and «open again» after a restart (ScRecordatorios)
@@ -262,7 +312,8 @@
       }
       if (!lista.children.length) lista.innerHTML = '<div class="item"><span>No hay eventos anunciados ahora mismo.</span></div>'
     } catch (e) {
-      $('listaRegiones').innerHTML = '<span class="regionCargando">Sin conexión</span>'
+      $('listaRegiones').textContent = 'Sin conexión'
+      if (!$('listaEventos').children.length) $('listaEventos').textContent = 'No se han podido cargar los eventos.'
     }
   }
   let ultimaNov = ''
@@ -281,17 +332,44 @@
         for (const p of n.puntos || []) { if (!p) continue; const li = document.createElement('li'); li.textContent = p; ul.appendChild(li) }
         it.append(b, ul); lista.appendChild(it)
       }
-    } catch (e) { /* keeps the default card text */ }
+      if (!ent.length) lista.textContent = 'No hay novedades por ahora.'
+    } catch (e) {
+      if (!$('listaNovedades').children.length) $('listaNovedades').textContent = 'No se han podido cargar las novedades.'
+    }
   }
 
   // ---- Preparing the game (Codex design 27-10): our screen for the modpack and FCL's launch steps ----
   const PASOS_FCL = { 'launch.state.version': 1, 'launch.state.mods': 1, 'launch.state.java': 2, 'launch.state.dependencies': 3, 'launch.state.logging_in': 4, 'launch.state.waiting_launching': 5 }
   const carga = { paso: -1, desde: 0, pctDesde: 0, cuenta: '', cambio: 0, reintentar: false }
+  // Retain the native messages in the expanded view, including file names and versions.
+  function summaryText(id, full, short) {
+    const el = $(id)
+    el.dataset.full = full
+    el.dataset.short = short
+    el.textContent = $('pCarga').classList.contains('compact') ? short : full
+  }
+  function detalles(open) {
+    $('pCarga').classList.toggle('compact', !open)
+    for (const id of ['cargaTitulo', 'cargaCuenta', 'cargaVel']) {
+      const el = $(id)
+      el.textContent = (open ? el.dataset.full : el.dataset.short) || ''
+    }
+    $('btnDetalles').textContent = open ? 'Volver' : 'Ver detalles'
+    $('btnDetalles').setAttribute('aria-expanded', String(open))
+    document.body.classList.toggle('details', open)
+    window.dispatchEvent(new Event('sc-layout'))
+  }
+  $('btnDetalles').onclick = () => detalles($('pCarga').classList.contains('compact'))
   function modoCarga(on) {
     document.body.classList.toggle('cargando', on)
     $('pCarga').hidden = !on
-    if (on) { for (const id of ['pJugar', 'pEventos', 'pNovedades', 'pAjustes']) $(id).hidden = true }
-    else { carga.paso = -1; pestana('jugar') }
+    $('zonaJugar').hidden = on
+    $('zonaProgreso').hidden = true
+    $('avisoError').hidden = true
+    document.querySelectorAll('#pestanas button, .top button, .note').forEach((b) => { b.disabled = on })
+    detalles(false)
+    pestana('jugar')
+    if (!on) carga.paso = -1
   }
   const tiempo = (s) => s >= 90 ? 'quedan unos ' + Math.round(s / 60) + ' min' : 'quedan unos ' + Math.max(5, Math.round(s / 5) * 5) + ' s'
   // o: { paso 0-5, titulo, etapa, pct (null = no reliable number), cuenta, bps, restante (s), descarga, cancelable }
@@ -304,14 +382,23 @@
     // stuck: nothing moved for a minute in a download step
     if (o.cuenta !== carga.cuenta || o.bps > 0) { carga.cuenta = o.cuenta; carga.cambio = ahora }
     const parada = !!o.descarga && ahora - carga.cambio > 60000
-    $('cargaTitulo').textContent = parada ? 'La descarga no avanza' : o.titulo
+    const title = parada ? 'La descarga no avanza' : o.titulo || 'Preparando…'
+    const short = title.replace(/^Descomprimiendo el modpack.*/, 'Descomprimiendo')
+      .replace(/^Terminando la descarga .*/, 'Terminando la descarga')
+      .replace(/^Se cortó la conexión · reintentando en (\d+ s).*/, 'Reintentando en $1')
+      .replace(/^La conexión se cortó.*/, 'Reconectando…')
+      .replace(/^Revisando los archivos .*/, 'Revisando archivos')
+      .replace(/^Reinstalando el modpack.*/, 'Reinstalando el modpack')
+    summaryText('cargaTitulo', title, short)
     $('cargaEtapa').textContent = o.etapa || ''
     const sinDato = !Number.isFinite(o.pct) || o.pct < 0
     const pct = sinDato ? null : Math.min(100, Math.round(o.pct))
+    if (sinDato) $('cargaPista').removeAttribute('aria-valuenow')
+    else $('cargaPista').setAttribute('aria-valuenow', String(pct))
     $('cargaPista').classList.toggle('sinDato', sinDato)
     $('cargaRelleno').style.width = sinDato ? '' : pct + '%'
     $('cargaPct').textContent = sinDato ? '' : pct + ' %'
-    $('cargaCuenta').textContent = o.cuenta || ''
+    summaryText('cargaCuenta', o.cuenta || '', (o.cuenta || '').split(' · ')[0])
     // time left: given by Java (pace of this stage on this phone) or measured here from the percentage
     let restante = o.restante
     // (not from a count of steps: they take from milliseconds to minutes, «quedan unos 10 s» stuck for minutes, 27-10)
@@ -319,8 +406,12 @@
       restante = (100 - o.pct) * (ahora - carga.desde) / (o.pct - carga.pctDesde) / 1000
     }
     const mb = o.bps > 0 ? (o.bps / 1048576).toFixed(1).replace('.', ',') + ' MB/s' : ''
-    $('cargaVel').textContent = parada ? '0 MB/s · sin estimación por ahora'
+    const speed = parada ? '0 MB/s · sin estimación por ahora'
       : [mb, restante > 0 ? tiempo(restante) : ''].filter(Boolean).join(' · ') || (sinDato ? 'Un momento…' : o.sinRitmo ? '' : 'Calculando el tiempo restante')
+    const eta = restante > 0 ? tiempo(restante).replace('quedan unos ', '≈ ') : ''
+    summaryText('cargaVel', speed, [mb, eta].filter(Boolean).join(' · ') || (o.cuenta ? '' : speed))
+    if (parada && $('cargaParada').hidden) detalles(true)
+    $('btnDetalles').hidden = parada
     $('cargaParada').hidden = !parada
     $('cargaPaso').textContent = 'Paso ' + (o.paso + 1) + ' de 6'
     $('cargaRellenoTotal').style.width = Math.round(o.paso * 100 / 6) + '%'
@@ -335,7 +426,8 @@
   function muestraCierre(j) {
     cierre = j
     document.body.classList.add('cerrado')
-    for (const id of ['pJugar', 'pEventos', 'pNovedades', 'pAjustes', 'pCarga']) $(id).hidden = true
+    modoCarga(false)
+    $('pJugar').hidden = true
     $('pCierre').hidden = false
     $('cierreTexto').textContent = j.texto || ''
     $('cierreDetalles').textContent = (j.detalles || '') + (j.codigo != null ? '\nCódigo de salida: ' + j.codigo : '')
@@ -345,7 +437,7 @@
     // two closes in a row: offer the safe mode (basic graphics, minimum view distance)
     $('btnCierreSeguro').hidden = !(j.seguidos >= 2)
   }
-  function cierraCierre() { document.body.classList.remove('cerrado'); $('pCierre').hidden = true; pestana('jugar') }
+  function cierraCierre() { document.body.classList.remove('cerrado'); $('pCierre').hidden = true; pestana('jugar'); window.dispatchEvent(new Event('sc-layout')) }
   $('btnCierreJugar').onclick = () => { cierraCierre(); $('btnJugar').click() }
   $('btnCierreInforme').onclick = () => {
     if (cierre && SC.enviarInformeCierre) SC.enviarInformeCierre(cierre.causa || 'otro', String(cierre.codigo))
@@ -362,6 +454,7 @@
     progreso(texto, pct, detalle) {
       // the app's own update keeps the small card; the modpack steps of JUGAR and «Reparar» use the loading screen
       if (/^Descargando SC Launcher/.test(texto || '')) {
+        if (!$('pCarga').hidden) return
         $('zonaJugar').hidden = true; $('zonaProgreso').hidden = false; $('avisoError').hidden = true
         $('progTexto').textContent = texto || ''
         $('progDetalle').textContent = detalle || ''
@@ -380,7 +473,7 @@
         pct: pct < 0 ? null : pct, cuenta: detalle || '', bps: 0, descarga: !comprobando && !local, cancelable: !comprobando,
         sinRitmo: /pasos|últimos archivos/.test(detalle || '') })
     },
-    listo() { modoCarga(false); $('zonaJugar').hidden = false; $('zonaProgreso').hidden = true; pintarCuenta() },
+    listo() { modoCarga(false); pintarCuenta() },
     // FCL's launch steps (ScCarga): real stage, counts, speed and time left measured on this phone
     carga(j) {
       const paso = PASOS_FCL[j.etapa] != null ? PASOS_FCL[j.etapa] : 1
@@ -405,6 +498,11 @@
       if (!$('velo').hidden) { $('velo').hidden = true; return true }
       if (!$('vNoPremium').hidden) { $('npCancelar').click(); return true }
       if (!$('vCuenta').hidden && estado.cuenta) { mostrar('vInicio'); return true }
+      if (!$('pCarga').hidden) {
+        if (!$('btnDetalles').hidden) detalles(false)
+        return true
+      }
+      if (!$('pCierre').hidden) { cierraCierre(); return true }
       if (!$('vInicio').hidden && $('pJugar').hidden) { pestana('jugar'); return true }
       return false
     }

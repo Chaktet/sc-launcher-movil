@@ -106,18 +106,23 @@ if (process.argv.includes('--revoked')) {
       line = adb('sh', '-c', `"grep -F 'SC Menus] screens v' ${latest} 2>/dev/null | tail -1 || true"`)
       if (line) break
     }
+    let reused = false
     if (line) {
       const next = JSON.parse(readConfig('cat sc-menus-cliente/estado.json'))
       const touched = state.managed.filter(path => state.cache[path]?.[1] !== next.cache[path]?.[1])
+      const nextStamp = stamp()
+      reused = beforeStamp !== '' && nextStamp === beforeStamp && mismatches.length === 0 &&
+        touched.length === 0 && state.version === next.version && state.serial === next.serial &&
+        state.managed.length > 0 && state.managed.length === next.managed.length
       writeFileSync('evidence/menus-after-reopen.json', JSON.stringify({
         version: next.version, serial: next.serial, managed: next.managed.length, cached: Object.keys(next.cache).length,
-        stamp: stamp(), deviceTime: adb('date', '+%s'), modified: touched.length,
+        stamp: nextStamp, deviceTime: adb('date', '+%s'), modified: touched.length, reused,
         examples: touched.slice(0, 40).map(path => ({
           path, before: state.cache[path], after: next.cache[path]
         }))
       }, null, 2))
     }
-    const fast = /screens v\d+ up to date \(quick check: \d+ sampled, \d+ directories, .*\d+ files listed, checked in /.test(line)
+    const fast = reused && /screens v\d+ up to date \(quick check: \d+ sampled, \d+ directories, .*\d+ files listed, checked in /.test(line)
     const result = (fast ? 'OK' : 'FAIL') + ' second start after microphone revocation: ' + (line || 'no new sync result')
     writeFileSync('evidence/menus-warm.txt', result + '\n')
     console.log(result)

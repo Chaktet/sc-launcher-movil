@@ -78,6 +78,9 @@
   const der = (tipo, tag, v) => M.accion('der', tipo, tag, String(v))
   const izq = (tipo, tag, v) => M.accion('izq', tipo, tag, String(v))
   let e = {}
+  const dialog = $('confirma')
+  const panel = $('panel')
+  const fallback = !('inert' in panel)
   function pinta () {
     try { e = JSON.parse(M.estado() || '{}') } catch (x) { e = {} }
     const transp = 100 - (e.opacidad != null ? e.opacidad : 100)
@@ -87,7 +90,7 @@
     $('rSens').value = e.sensibilidad || 100; $('vSens').textContent = (e.sensibilidad || 100) + ' %'
     $('sGiro').checked = !!e.giro
     $('rGiro').value = e.giroSens || 100; $('vGiro').textContent = (e.giroSens || 100) + ' %'
-    $('rGiro').disabled = !e.giro; $('bGiroSens').classList.toggle('apagada', !e.giro)
+    $('rGiro').disabled = !e.giro || (fallback && !dialog.hidden); $('bGiroSens').classList.toggle('apagada', !e.giro)
     $('rCal').value = e.calidad || 100; $('vCal').textContent = (e.calidad || 100) + ' %'
     $('sFps').checked = !!e.fps
     $('sMem').checked = !!e.memoria
@@ -96,7 +99,7 @@
     document.querySelectorAll('#tabs button').forEach((x) => x.toggleAttribute('aria-current', x === b))
     for (const s of ['controles', 'camara', 'imagen', 'ayuda']) $('s-' + s).hidden = s !== b.dataset.s
   })
-  const cerrar = () => M.cerrar()
+  const cerrar = () => { if (dialog.hidden) M.cerrar() }
   $('fuera').onclick = cerrar
   $('btnCerrar').onclick = cerrar
   $('btnEditar').onclick = () => M.editar()
@@ -113,14 +116,52 @@
   $('sMem').onchange = () => der('switch', 'SHOW_MEMORY', $('sMem').checked ? 1 : 0)
   $('btnRegistro').onclick = () => { der('switch', 'SHOW_LOG', e.registro ? 0 : 1); e.registro = !e.registro; cerrar() }
   $('btnAvanzadas').onclick = () => M.avanzadas()
-  function confirma (texto, si, alSi) {
-    $('confTexto').textContent = texto; $('confSi').textContent = si; $('confirma').hidden = false
-    $('confSi').onclick = () => { $('confirma').hidden = true; alSi() }
-    $('confNo').onclick = () => { $('confirma').hidden = true }
+  function lockPanel (locked) {
+    panel.toggleAttribute('inert', locked)
+    if (locked) panel.setAttribute('aria-hidden', 'true')
+    else panel.removeAttribute('aria-hidden')
+    // Older WebViews ignore inert. The gyro slider also depends on native state.
+    if (fallback) panel.querySelectorAll('input,button').forEach(control => {
+      control.disabled = locked || (control.id === 'rGiro' && !e.giro)
+    })
   }
-  $('btnRestaurar').onclick = () => confirma('¿Volver a los botones del servidor? Tus cambios en los botones se guardan aparte. Se aplica al volver a entrar al juego.', 'Restaurar',
+  function confirma (trigger, texto, si, alSi) {
+    $('confTexto').textContent = texto; $('confSi').textContent = si
+    dialog.hidden = false
+    $('confNo').focus()
+    lockPanel(true)
+    function close () {
+      dialog.hidden = true
+      lockPanel(false)
+      trigger.focus()
+    }
+    $('confNo').onclick = close
+    $('confSi').onclick = () => { close(); alSi() }
+  }
+  dialog.addEventListener('mousedown', event => {
+    if (!event.target.closest('button')) event.preventDefault()
+  })
+  panel.addEventListener('click', event => {
+    if (!dialog.hidden) {
+      event.preventDefault()
+      event.stopPropagation()
+    }
+  }, true)
+  document.addEventListener('keydown', event => {
+    if (dialog.hidden) return
+    if (event.key === 'Escape') {
+      event.preventDefault()
+      $('confNo').click()
+    } else if (event.key === 'Tab') {
+      event.preventDefault()
+      // Two choices, so forward and reverse both move to the other one.
+      const next = document.activeElement === $('confNo') ? $('confSi') : $('confNo')
+      next.focus()
+    }
+  })
+  $('btnRestaurar').onclick = event => confirma(event.currentTarget, '¿Volver a los botones del servidor? Tus cambios en los botones se guardan aparte. Se aplica al volver a entrar al juego.', 'Restaurar',
     () => { $('btnRestaurar').textContent = M.restaurar() ? '✓ Se aplicará al volver a entrar' : 'No se pudo restaurar' })
-  $('btnSalir').onclick = () => confirma('¿Seguro? Se cerrará el juego.', 'Salir', () => M.salir())
+  $('btnSalir').onclick = event => confirma(event.currentTarget, '¿Seguro? Se cerrará el juego.', 'Salir', () => M.salir())
   window.scMenu = { refrescar: pinta }
   pinta()
 })()

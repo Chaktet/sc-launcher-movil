@@ -199,7 +199,8 @@
   let foreground = !enApp, powerSaver = false, pendingLaunch = false
   function syncHarbor() {
     if (!setHarbor) return
-    const enabled = foreground && !document.hidden && !pendingLaunch && !powerSaver && !estado.graficaSoftware &&
+    const enabled = foreground && !document.hidden && !pendingLaunch && !powerSaver &&
+      !estado.graficaSoftware && estado.gpuDetectada !== false &&
       !reduced.matches && $('chkMovimiento').checked && !$('chkBateria').checked &&
       !$('vInicio').hidden && !$('pJugar').hidden && $('pCierre').hidden &&
       $('velo').hidden && $('avisoError').hidden && canLaunch() && !document.querySelector('.sc-opening')

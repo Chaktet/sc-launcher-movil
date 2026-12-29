@@ -57,13 +57,17 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         return if (vs.isUsesGlobal) profile.globalVersionSetting else vs
     }
 
+    // A saved profile or a device with little free RAM may skip the GPU probe.
+    // Resolve it once on the bridge thread, including on release builds.
+    private val renderer by lazy { ScAuto.gpu(activity) }
+
     @JavascriptInterface
     fun estado(): String {
         ScAuto.perfilInicial(activity)
-        return estadoActual()
+        return estadoActual(renderer)
     }
 
-    private fun estadoActual(): String = onMain {
+    private fun estadoActual(graphics: String): String = onMain {
         val o = JSONObject()
         Accounts.getSelectedAccount()?.let { a ->
             o.put("cuenta", JSONObject()
@@ -92,10 +96,8 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         o.put("perfilInstalado", ScPack.installedProfile(activity))
         o.put("avisos", ScAvisos.activo(activity))
         o.put("bateria", ScAuto.batterySaver(activity))
-        o.put("graficaSoftware", ScAuto.softwareGraphics(activity))
-        if ((activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
-            o.put("gpuDetectada", ScAuto.gpu(activity).isNotBlank())
-        }
+        o.put("graficaSoftware", ScAuto.softwareGraphics(graphics))
+        o.put("gpuDetectada", graphics.isNotBlank())
         o.put("eventos", ScRecordatorios.activo(activity))
         o.toString()
     }

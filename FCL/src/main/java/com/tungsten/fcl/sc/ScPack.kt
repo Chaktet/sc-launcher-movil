@@ -258,6 +258,9 @@ object ScPack {
                 return
             }
             val options = ScInstallBackup(activity, runDir)
+            val freshMenus = if (installed == null && !hasInstance && !configuration.exists() && !options.files.pending) {
+                ScMenuSetup.capture(runDir)
+            } else null
             val prior = options.capture(installed != null)
             val playerOptions = prior?.let { readOptions(it) }
             // Finish optional I/O while the previous installation is still fully valid.
@@ -339,6 +342,8 @@ object ScPack {
                     .putString(KEY_ARCHIVE, manifest.sha256).commit())
                 complete = true
                 options.finish()
+                if (freshMenus?.finish(mrpack) == true)
+                    Logging.LOG.log(Level.INFO, "SC pack: new instance already has native FancyMenu screens")
                 File(FCLPath.CACHE_DIR).listFiles { f -> f.name.matches(Regex("sc-pack-[a-zA-Z0-9._+-]+\\.mrpack")) }
                     ?.forEach { if (it != mrpack) it.delete() }
             } finally {

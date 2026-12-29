@@ -26,6 +26,12 @@ to talk. The optional touch shortcuts use the default layout and leave custom co
 place. After two failures with the same set of extras, the next launch can omit them while
 preserving the player's choices. A failed fetch leaves the base game available.
 
+On a clean installation only, FancyMenu 3.9.14 receives its FM3 migration marker after
+the install succeeds. The app checks that the folder did not exist beforehand, the
+template matches the shipped FM3 bytes and no FM2 custom GUIs or migration marker exist.
+This avoids a first-run rewrite and a redundant screen download on the following launch.
+Existing installations, retries and repairs retain FancyMenu's regular migration path.
+
 The emulator exercises the actual settings, permissions, profile changes, interrupted
 extraction and restart path. It can verify loading, file identity and button placement.
 Audio input quality, sustained heat and the feel of the touch controls require real hardware.

@@ -149,13 +149,33 @@ public final class ScPackDelta {
 
     private static int[] plan(Records next, Records old, int length, int offset) throws IOException {
         int[] reuse = next.match(old);
-        // Merge nearby network gaps without re-fetching large unchanged records.
-        int gap = -1;
+        // When changed entries are scattered, keep the largest local islands and join
+        // the cheaper gaps. Cap both network requests and total network bytes.
+        int[] gaps = new int[reuse.length];
+        int count = 0;
+        int previous = -1;
         for (int i = 0; i < reuse.length; i++) {
             if (reuse[i] >= 0) continue;
-            if (gap >= 0 && next.offsets[i] - next.offsets[gap] - next.lengths[gap] < 32768)
-                Arrays.fill(reuse, gap+1, i, -1);
-            gap = i;
+            if (previous >= 0 && previous + 1 < i)
+                gaps[count++] = next.offsets[i] - next.offsets[previous] - next.lengths[previous];
+            previous = i;
+        }
+        int threshold = 32767;
+        int ties = 0;
+        if (count >= MAX_RANGES) {
+            Arrays.sort(gaps, 0, count);
+            threshold = Math.max(threshold, gaps[count - MAX_RANGES]);
+            for (int i = count - MAX_RANGES; i >= 0 && gaps[i] == threshold; i--) ties++;
+        }
+        previous = -1;
+        for (int i = 0; i < reuse.length; i++) {
+            if (reuse[i] >= 0) continue;
+            if (previous >= 0 && previous + 1 < i) {
+                int gap = next.offsets[i] - next.offsets[previous] - next.lengths[previous];
+                if (gap <= 32767 || gap < threshold || (gap == threshold && ties-- > 0))
+                    Arrays.fill(reuse, previous+1, i, -1);
+            }
+            previous = i;
         }
         int ranges = 0, network = length - offset;
         for (int i = 0; i < reuse.length; i++) {

@@ -25,6 +25,22 @@ public final class ScPackDeltaTest {
         }
     }
 
+    static void scattered(File file, int marker) throws IOException {
+        try (var zip = new ZipOutputStream(new FileOutputStream(file))) {
+            var rand = new java.util.Random(101);
+            for (int i = 0; i < 78; i++) {
+                byte[] block = new byte[i % 2 == 0 ? 500 : 65536];
+                rand.nextBytes(block);
+                if (i % 2 == 0) block[0] = (byte) marker;
+                var e = new ZipEntry("images/entry" + (i + 100));
+                e.setTime(1700000000000L);
+                zip.putNextEntry(e);
+                zip.write(block);
+                zip.closeEntry();
+            }
+        }
+    }
+
     static void exercise(File old, File next, Path root, String test) throws Exception {
         File tmp = root.resolve(test + ".tmp").toFile();
         var digest = MessageDigest.getInstance(test.equals("sha512") ? "SHA-512" : "SHA-256");
@@ -50,7 +66,7 @@ public final class ScPackDeltaTest {
                     count-=n;
                 }
             }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); });
-            if(fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
+            if(calls[0]>20 || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
                 throw new AssertionError(test);
             Files.delete(tmp.toPath());
             System.out.println(test+" bytes="+size+" full="+next.length()+" calls="+calls[0]);
@@ -69,6 +85,8 @@ public final class ScPackDeltaTest {
             File a=root.resolve("a.zip").toFile(), b=root.resolve("b.zip").toFile();
             write(a,1);write(b,2);
             for (String s : new String[]{"sha256","sha512","error-cut","error-corrupt","error-cancel"}) exercise(a,b,root,s);
+            scattered(a, 3); scattered(b, 4);
+            exercise(a, b, root, "scattered");
             Files.delete(a.toPath()); Files.delete(b.toPath());
         }
         Files.delete(root);

@@ -86,7 +86,9 @@ public final class GameAssetDownloadTask extends Task<Void> {
         }
 
         int progress = 0;
-        for (AssetObject assetObject : index.getObjects().values()) {
+        Collection<AssetObject> assets = com.tungsten.fcl.sc.ScExtras.gameAssets(index,
+                dependencyManager.getGameRepository(), version.getId(), assetIndexInfo.getId());
+        for (AssetObject assetObject : assets) {
             if (isCancelled())
                 throw new InterruptedException();
 
@@ -112,7 +114,7 @@ public final class GameAssetDownloadTask extends Task<Void> {
                 dependencyManager.getCacheRepository().tryCacheFile(file, CacheRepository.SHA1, assetObject.getHash());
             }
 
-            updateProgress(++progress, index.getObjects().size());
+            updateProgress(++progress, assets.size());
         }
 
         if (!dependencies.isEmpty()) {

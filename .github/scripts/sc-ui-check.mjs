@@ -333,32 +333,33 @@ comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil ==
 const extraKeys = ['voicechat', 'emotecraft', 'xaerominimap', 'xaeroworldmap']
 const extrasOf = async () => (await profileState()).extras
 const off = await extrasOf()
-comprueba(extraKeys.every(k => off[k] === 'off') && !off.touch, 'SuperLite downloads no extras by default')
+comprueba(extraKeys.every(k => off[k] === 'off') && !off.touch && !off.languages, 'SuperLite downloads no extras by default')
 await ev(`document.querySelector('[data-p=ajustes]').click();document.getElementById('btnExtras').click()`)
 await sleep(400)
 shot('ui-4-extras')
-for (const id of [...extraKeys, 'touch']) {
+for (const id of [...extraKeys, 'touch', 'languages']) {
   await ev(`document.querySelector('[data-extra="${id}"]').click()`)
 }
 const enabled = await extrasOf()
-comprueba(extraKeys.every(k => enabled[k] === 'on') && enabled.touch && enabled.mic === off.mic,
+comprueba(extraKeys.every(k => enabled[k] === 'on') && enabled.touch && enabled.languages && enabled.mic === off.mic,
   'touch and all extras opt in without changing microphone permissions')
 await ev(`document.getElementById('dlgSi').click();SC.ajuste('extras','pro/voicechat/0');SC.ajuste('extras','lite/other/1')`)
 comprueba((await extrasOf()).voicechat === 'on' && !('other' in await extrasOf()), 'reject a stale profile and unlisted mods')
 await elige('pro')
 const proExtras = await extrasOf()
+comprueba(proExtras.languages, 'all game languages stay enabled when changing profiles')
 comprueba(extraKeys.every(k => proExtras[k] === 'base'), 'PRO uses its own mods, never duplicate downloads')
 await elige('lite')
 const back = await extrasOf()
 comprueba(extraKeys.every(k => back[k] === 'on'), 'returning to SuperLite preserves its extras')
-for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/0')`)
+for (const id of [...extraKeys, 'touch', 'languages']) await ev(`SC.ajuste('extras','lite/${id}/0')`)
 await elige('auto')
 comprueba((await profileState()).perfilAuto && (await profileState()).perfil === initial.perfil, 'automatic device choice restored')
 await elige('movil')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'movil', 'manual Lite before installation')
 const lightExtras = await extrasOf()
 comprueba(lightExtras.voicechat === 'base' && lightExtras.emotecraft === 'base' &&
-  lightExtras.xaerominimap === 'off' && lightExtras.xaeroworldmap === 'off' && !lightExtras.touch,
+  lightExtras.xaerominimap === 'off' && lightExtras.xaeroworldmap === 'off' && !lightExtras.touch && !lightExtras.languages,
   'Lite keeps voice and emotes with neither map enabled')
 // SC_PACK_PRUEBA (workflow input pack_prueba): a not yet published mobile modpack manifest, installed instead of the
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
@@ -382,6 +383,28 @@ const mods = run ? adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWi
 comprueba(mods.some((m) => m.startsWith('Cobblemon-fabric-')), `instance has the mods (${mods.length} jars, Cobblemon included)`)
 comprueba(run && adb('ls', `'${run}/resourcepacks'`).includes('SC-Pack-Movil.zip'), 'instance has the mobile resource pack')
 comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Modpack Lite ' + real.version.split('-')[0], 'home card shows the installed modpack version')
+
+// Inspect the real Mojang index and the object cache, not the progress label.
+const translationAudit = (phase, expected) => {
+  const base = '/sdcard/SCLauncher/.minecraft/assets'
+  const index = JSON.parse(adb('cat', base + '/indexes/17.json')).objects
+  const installed = new Set(adb('find', base + '/objects', '-type', 'f').split(/\r?\n/))
+  const names = Object.keys(index).filter(name => /^minecraft\/lang\/[a-z0-9_]+\.json$/.test(name))
+  const missing = names.filter(name => {
+    const h = index[name].hash
+    return !installed.has(base + '/objects/' + h.slice(0, 2) + '/' + h)
+  })
+  const bytes = missing.reduce((n, name) => n + index[name].size, 0)
+  const present = lang => names.includes('minecraft/lang/' + lang + '.json') && !missing.includes('minecraft/lang/' + lang + '.json')
+  const mandatory = names.filter(name => /^minecraft\/lang\/(es|en)_/.test(name))
+  const ok = mandatory.length >= 2 && mandatory.every(name => !missing.includes(name)) &&
+    (expected === 'all' ? !missing.length : (missing.length > 50 && (expected === 'selected' ? present('de_de') : !present('de_de'))))
+  writeFileSync('evidence/translations-' + phase + '.json', JSON.stringify({
+    total: names.length, skipped: missing.length, bytes, included: names.filter(name => !missing.includes(name))
+  }, null, 2))
+  comprueba(ok, phase + ' languages (' + expected + '): ' + missing.length + ' of ' + names.length + ' skipped, ' + bytes + ' bytes')
+}
+translationAudit('initial', 'automatic')
 
 // A fresh Móvil install ships its own emotes even when optional extras are off.
 const emotesOnDisk = () => adb('sh', '-c', `"cd '${run}/emotes/sc' && sha256sum *"`).split(/\r?\n/).sort()
@@ -595,7 +618,7 @@ if (EXTRAS) {
         ' files, extra=' + extra.join(',') + ', missing=' + missing.join(',') + ')')
   }
   await elige('lite')
-  for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/1')`)
+  for (const id of [...extraKeys, 'touch', 'languages']) await ev(`SC.ajuste('extras','lite/${id}/1')`)
   await interrupt('lite')
   let from = 'movil'
   for (const target of ['lite', 'pro', 'movil', 'pro', 'lite', 'movil', 'lite']) {
@@ -630,7 +653,7 @@ if (EXTRAS) {
   }
   await ev("SC.ajuste('bateria','1')")
   const chosen = await extrasOf()
-  comprueba(extraKeys.every(id => chosen[id] === 'on') && chosen.touch, 'all SuperLite preferences survived six transitions')
+  comprueba(extraKeys.every(id => chosen[id] === 'on') && chosen.touch && chosen.languages, 'all SuperLite preferences survived six transitions')
   // No grant is requested simply because voice chat is enabled.
   comprueba(chosen.mic === false && off.mic === false, 'the microphone stays off during setup')
   const permission = 'android.permission.RECORD_AUDIO'
@@ -653,6 +676,12 @@ if (EXTRAS) {
 await ev(`SC.debug('debug_no_launch', '0')`)
 // The game stops at its title screen: the menus are checked there, and the CI test account never joins the real server
 await ev(`SC.debug('debug_no_server', '1')`)
+if (COMPLETA) {
+  // Simulate a player using a third language, on the isolated emulator with the full language option off.
+  const opts = '/sdcard/SCLauncher/.minecraft/versions/SC Cobblemon/options.txt'
+  adb('sh', '-c', `"sed -i '/^lang:/d' '${opts}' && echo lang:de_de >> '${opts}'"`)
+  comprueba(adb('cat', `'${opts}'`).split(/\r?\n/).includes('lang:de_de'), 'test selected German in the game')
+}
 await play()
 let jvm = false
 for (let s = 0; s < 120 && !jvm; s += 5) {
@@ -669,6 +698,7 @@ let caida = logcat().match(/Incompatible mods found|Mod discovery failed|Error a
 comprueba(!caida, `the game is still running 60 s after JUGAR (Fabric found the mods)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
 const startupSample = () => adb('sh', '-c', `"grep -h 'SC arranque:' /sdcard/SCLauncher/log/fcl.log* 2>/dev/null || true"`)
 const firstStartSample = startupSample()
+translationAudit('game', EXTRAS ? 'all' : COMPLETA ? 'selected' : 'automatic')
 // With a test modpack: its client mods did their start-up work (sc-memoria-cliente 1.7.0 starts Showdown off the main
 // thread; sc-menus-cliente 1.8.2 ends a clean screens pass and leaves the quick-check stamp for the next start)
 if (PACK_PRUEBA && !caida) {

@@ -4,10 +4,15 @@ import android.Manifest
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.content.res.Resources
 import android.net.Uri
 import android.provider.Settings
 import android.content.pm.PackageManager
 import com.google.gson.JsonParser
+import com.tungsten.fcl.FCLApp
+import com.tungsten.fclcore.game.AssetIndex
+import com.tungsten.fclcore.game.AssetObject
+import com.tungsten.fclcore.game.GameRepository
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
@@ -39,9 +44,25 @@ object ScExtras {
     private fun needsSettings(c: Activity) = !mic(c) && prefs(c).getBoolean("micAsked", false) &&
         !c.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
 
+    @JvmStatic
+    fun gameAssets(index: AssetIndex, repo: GameRepository, version: String, id: String): Collection<AssetObject> {
+        val objects = index.objects
+        if (version != ScPack.INSTANCE || id != "17" || index.isVirtual) return objects.values
+        return try {
+            val all = prefs(FCLApp.getAppContext()).getBoolean("languages", false)
+            val locales = Resources.getSystem().configuration.locales
+            ScGameLanguages.select(objects, File(repo.getRunDirectory(version), "options.txt"),
+                List(locales.size()) { locales[it] }, all) { it.hash }
+        } catch (_: Exception) {
+            // Preserve FCL's original behavior if the system or instance is not available yet.
+            objects.values
+        }
+    }
+
     fun state(c: Activity): JSONObject {
         val p = ScPack.profile(c)
         val settings = JSONObject().put("micSettings", needsSettings(c)).put("mic", mic(c)).put("touch", prefs(c).getBoolean("touch", false))
+            .put("languages", prefs(c).getBoolean("languages", false))
         for (e in catalogue) settings.put(e.id,
             if (bundled(p, e.id)) "base" else if (enabled(c, p, e.id)) "on" else "off")
         return settings
@@ -66,7 +87,7 @@ object ScExtras {
                     activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7143)
                 }
             }
-            "touch" -> prefs(activity).edit().putBoolean("touch", on).apply()
+            "touch", "languages" -> prefs(activity).edit().putBoolean(id, on).apply()
             else -> if (catalogue.any { it.id == id } && !bundled(profile, id))
                 prefs(activity).edit().putBoolean("${profile}_$id", on).apply()
         }

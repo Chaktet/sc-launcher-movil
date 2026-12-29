@@ -26,6 +26,13 @@ to talk. The optional touch shortcuts use the default layout and leave custom co
 place. After two failures with the same set of extras, the next launch can omit them while
 preserving the player's choices. A failed fetch leaves the base game available.
 
+The **Todos los idiomas del juego** option is shared across profiles. The SC instance
+uses the regular Minecraft 1.21.1 object index. It keeps Spanish, English, the phone's
+languages and the saved game language. Select this option before switching to another
+language in Minecraft to have every translation available on the next launch. Existing
+files are never removed. Unreadable options or an unfamiliar language fall back to the
+full set. Multiple entries sharing a hash use the same file and checksum verification.
+
 On a clean installation only, FancyMenu 3.9.14 receives its FM3 migration marker after
 the install succeeds. The app checks that the folder did not exist beforehand, the
 template matches the shipped FM3 bytes and no FM2 custom GUIs or migration marker exist.

@@ -186,7 +186,7 @@
   }
   $('btnExtras').onclick = () => {
     perfilExtras = leerEstado().perfil
-    dialogo('Extras', 'Al jugar se descargan solo los extras que actives. Los que ya vienen incluidos se quedan en tu pack.', '', 'Listo', null)
+    dialogo('Extras', 'Al jugar se descargan los extras que marques. Ya se incluyen el español, el inglés y los idiomas de tu móvil.', '', 'Listo', null)
     $('dialogo').classList.add('conExtras')
     $('extras').hidden = false
     pintarExtras()

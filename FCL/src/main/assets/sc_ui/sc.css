@@ -305,10 +305,18 @@ input[type=range]:disabled { opacity: .5; }
 .icoAviso { flex: none; width: 28px; height: 28px; background: var(--pk-gold); clip-path: var(--pk-corner-4); box-shadow: inset 0 0 0 2px var(--pk-ink); position: relative; }
 .icoAviso::after { content: '!'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font: 900 18px/1 var(--pk-font-body); color: var(--pk-ink); }
 body.cargando #pestanas { display: none; }
-@media (max-width: 720px) { #cargaCuerpo { grid-template-columns: 205px 1fr; padding: 10px 12px 8px; } #listaPasos li { font-size: 13px; line-height: 17px; padding-left: 50px; } #cargaTitulo { font-size: 16px; line-height: 21px; } }
+@media (max-width: 720px) { #cargaCuerpo { grid-template-columns: 224px 1fr; padding: 10px 12px 8px; } #listaPasos li { font-size: 13px; line-height: 17px; padding-left: 50px; } #cargaTitulo { font-size: 16px; line-height: 21px; } }
 /* short screens: the step list shrinks instead of running under the bottom line (Felix 27-10) */
 #cargaPasos, #cargaDatos { overflow: hidden; }
 @media (max-height: 380px) { #listaPasos li { font-size: 12px; line-height: 15px; padding-top: 1px; padding-bottom: 1px; } #listaPasos li::before { top: 1px; width: 13px; height: 13px; } #listaPasos li small { display: none; } #cargaTitulo { font-size: 16px; line-height: 22px; margin-bottom: 4px; } }
+
+/* Keep both progress bars and the retry action visible on short screens. */
+@media (max-height: 440px) {
+  #cargaDatos { gap: 1px; }
+  #cargaTitulo, #cargaVel { margin-bottom: 2px; }
+  #cargaParada { padding: 3px 8px; margin-bottom: 2px; }
+  #cargaParada .icoAviso { width: 22px; height: 22px; }
+}
 
 /* ---- The game closed with an error (Codex design 27-10, ficha-pantallas.md §3) ---- */
 #cierreCuerpo { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 18px 22px 14px; overflow: hidden; }

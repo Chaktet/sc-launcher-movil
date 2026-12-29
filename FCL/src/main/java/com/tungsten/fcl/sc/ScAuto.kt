@@ -56,6 +56,12 @@ object ScAuto {
         ScExtras.finished(c, null)
     }
 
+    // A voluntary cap for this launcher. Never write maxFps or any graphics setting for it.
+    fun batterySaver(c: Context): Boolean = p(c).getBoolean("battery_saver", false)
+    fun setBatterySaver(c: Context, enabled: Boolean) {
+        p(c).edit().putBoolean("battery_saver", enabled).apply()
+    }
+
     fun cierresSeguidos(c: Context) = p(c).getInt(K_SEGUIDOS, 0)
 
     fun consumirReparar(c: Context): Boolean = p(c).getBoolean(K_REPARAR, false).also { if (it) p(c).edit().remove(K_REPARAR).apply() }
@@ -140,12 +146,14 @@ object ScAuto {
     /** Right after the first install: a view distance this phone can carry (the pack ships 3). */
     fun ajustesIniciales(c: Context, opciones: File) {
         if (p(c).getBoolean(K_INICIAL, false)) return
+        val cambios = mutableMapOf<String, String>()
         val distancia = when (gama(c)) {
-            "baja" -> { opcion(opciones, "particles", "2"); 3 }
+            "baja" -> { cambios["particles"] = "2"; 3 }
             "media" -> 4
             else -> distanciaPorMemoria(c)
         }
-        opcion(opciones, "renderDistance", distancia.toString())
+        cambios["renderDistance"] = distancia.toString()
+        ajustar(opciones, cambios)
         p(c).edit().putBoolean(K_INICIAL, true).apply()
     }
 
@@ -157,8 +165,8 @@ object ScAuto {
      */
     fun antesDeJugar(c: Context, opciones: File) {
         if (consumirModoSeguro(c)) {
-            opcion(opciones, "renderDistance", "2"); opcion(opciones, "simulationDistance", "5")
-            opcion(opciones, "graphicsMode", "0"); opcion(opciones, "particles", "2"); opcion(opciones, "entityShadows", "false")
+            ajustar(opciones, mapOf("renderDistance" to "2", "simulationDistance" to "5",
+                "graphicsMode" to "0", "particles" to "2", "entityShadows" to "false"))
             ponerNota(c, "Modo seguro: gráficos básicos y distancia mínima. Puedes subirlos en las opciones del juego.")
             return
         }
@@ -233,7 +241,7 @@ object ScAuto {
         val total = MemoryUtils.getTotalDeviceMemory(c)
         val nucleos = Runtime.getRuntime().availableProcessors()
         val g = if (probeGpu) gpu(c) else p(c).getString(K_GPU, null).orEmpty()
-        val gpuFloja = Regex("""Mali-(4\d\d|T\d+|G3\d|G5[0-7])(?!\d)|PowerVR|Adreno\s*(?:\(TM\)\s*)?([1-5]\d\d|6[01]\d)\b""", RegexOption.IGNORE_CASE).containsMatchIn(g)
+        val gpuFloja = Regex("""SwiftShader|llvmpipe|Mali-(4\d\d|T\d+|G3\d|G5[0-7])(?!\d)|PowerVR|Adreno\s*(?:\(TM\)\s*)?([1-5]\d\d|6[01]\d)\b""", RegexOption.IGNORE_CASE).containsMatchIn(g)
         val gpuAlta = Regex("""(?:Mali|Immortalis)-G(?:7[78]|[79]\d\d)\b|Adreno\s*(?:\(TM\)\s*)?(?:6[56]\d|7[3-9]\d|8\d\d)\b|Xclipse 9\d\d""", RegexOption.IGNORE_CASE).containsMatchIn(g)
         return when {
             total < 4608 || nucleos <= 4 || gpuFloja -> "baja"
@@ -242,26 +250,10 @@ object ScAuto {
         }
     }
 
+    @Synchronized
     fun gpu(c: Context): String {
-        p(c).getString(K_GPU, null)?.let { return it }
-        val nombre = runCatching {
-            val d = android.opengl.EGL14.eglGetDisplay(android.opengl.EGL14.EGL_DEFAULT_DISPLAY)
-            android.opengl.EGL14.eglInitialize(d, IntArray(1), 0, IntArray(1), 1)
-            val configs = arrayOfNulls<android.opengl.EGLConfig>(1)
-            android.opengl.EGL14.eglChooseConfig(d, intArrayOf(android.opengl.EGL14.EGL_RENDERABLE_TYPE, 4,
-                android.opengl.EGL14.EGL_SURFACE_TYPE, android.opengl.EGL14.EGL_PBUFFER_BIT, android.opengl.EGL14.EGL_NONE), 0,
-                configs, 0, 1, IntArray(1), 0)
-            val ctx = android.opengl.EGL14.eglCreateContext(d, configs[0], android.opengl.EGL14.EGL_NO_CONTEXT,
-                intArrayOf(android.opengl.EGL14.EGL_CONTEXT_CLIENT_VERSION, 2, android.opengl.EGL14.EGL_NONE), 0)
-            val sup = android.opengl.EGL14.eglCreatePbufferSurface(d, configs[0],
-                intArrayOf(android.opengl.EGL14.EGL_WIDTH, 1, android.opengl.EGL14.EGL_HEIGHT, 1, android.opengl.EGL14.EGL_NONE), 0)
-            android.opengl.EGL14.eglMakeCurrent(d, sup, sup, ctx)
-            val r = android.opengl.GLES20.glGetString(android.opengl.GLES20.GL_RENDERER).orEmpty()
-            android.opengl.EGL14.eglMakeCurrent(d, android.opengl.EGL14.EGL_NO_SURFACE, android.opengl.EGL14.EGL_NO_SURFACE, android.opengl.EGL14.EGL_NO_CONTEXT)
-            android.opengl.EGL14.eglDestroySurface(d, sup); android.opengl.EGL14.eglDestroyContext(d, ctx)
-            android.opengl.EGL14.eglTerminate(d)
-            r
-        }.getOrNull().orEmpty()
+        p(c).getString(K_GPU, null)?.takeIf { it.isNotBlank() }?.let { return it }
+        val nombre = runCatching { ScGpu.read() }.getOrNull().orEmpty()
         if (nombre.isNotBlank()) p(c).edit().putString(K_GPU, nombre).apply()
         return nombre
     }
@@ -286,6 +278,7 @@ object ScAuto {
                 if (activity.isFinishing) return@Thread
                 Thread.sleep(120_000)
                 val muestras = ArrayDeque<Int>()
+                val goodFps = if (batterySaver(c)) 28 else 45
                 // real FPS = frames drawn / seconds elapsed, from a counter nobody resets: getFps() returned the frames
                 // since ANY last read (5 s worth here = 5x the real FPS, and less with the FPS overlay reading it too)
                 var fotogramas = FCLBridge.getFramesTotal()
@@ -307,11 +300,15 @@ object ScAuto {
                     val ms = ahoraT - instante
                     val fps = if (ms > 0) ((ahoraF - fotogramas) * 1000 / ms).toInt() else 0
                     fotogramas = ahoraF; instante = ahoraT
-                    if (fps <= 0) continue  // paused or in the background: no frames, not a slow game
+                    if (fps <= 0 || ms > 10_000) {
+                        // A paused/suspended session must not join two short stutters into a sustained one.
+                        muestras.clear()
+                        continue
+                    }
                     suma += fps; cuenta++
                     muestras.addLast(fps); if (muestras.size > 24) muestras.removeFirst()
                     if (muestras.size == 24 && muestras.average() < 20) { lento("fps", muestras.average().toInt()); return@Thread }
-                    if (cuenta >= 120 && suma / cuenta >= 45 && !p(c).getBoolean(K_BUENO, false)) p(c).edit().putBoolean(K_BUENO, true).apply()
+                    if (cuenta >= 120 && suma / cuenta >= goodFps && !p(c).getBoolean(K_BUENO, false)) p(c).edit().putBoolean(K_BUENO, true).apply()
                 }
             }
         }, "SC rendimiento").apply { isDaemon = true }.start()
@@ -322,11 +319,17 @@ object ScAuto {
     fun leer(f: File, clave: String): String? =
         runCatching { f.readLines(StandardCharsets.UTF_8).firstOrNull { it.startsWith("$clave:") }?.substringAfter(':') }.getOrNull()
 
-    fun opcion(f: File, clave: String, valor: String) {
-        if (!f.isFile) return
-        val lineas = f.readLines(StandardCharsets.UTF_8).toMutableList()
-        val i = lineas.indexOfFirst { it.startsWith("$clave:") }
-        if (i >= 0) lineas[i] = "$clave:$valor" else lineas.add("$clave:$valor")
-        f.writeText(lineas.joinToString("\n", postfix = "\n"), StandardCharsets.UTF_8)
+    fun ajustar(f: File, values: Map<String, String>) {
+        if (!f.isFile || values.isEmpty()) return
+        val lines = f.readLines(StandardCharsets.UTF_8).toMutableList()
+        var changed = false
+        for ((key, value) in values) {
+            val i = lines.indexOfFirst { it.startsWith("$key:") }
+            val next = "$key:$value"
+            if (i >= 0 && lines[i] == next) continue
+            if (i >= 0) lines[i] = next else lines.add(next)
+            changed = true
+        }
+        if (changed) replaceOptions(f) { it.writeText(lines.joinToString("\n", postfix = "\n"), StandardCharsets.UTF_8) }
     }
 }

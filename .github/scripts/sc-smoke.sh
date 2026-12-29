@@ -106,6 +106,16 @@ fi
 (cd packci && python3 -m http.server 8000 >/dev/null 2>&1 &)
 sleep 2
 node .github/scripts/sc-ui-check.mjs "$PKG" || FALLO=1
+if [ "${SC_PRUEBA:-}" = "extras" ] && [ "$FALLO" -eq 0 ]; then
+  # Revocation may kill the app. Reconnect to the new WebView and inspect persisted choices.
+  adb shell pm revoke "$PKG" android.permission.RECORD_AUDIO || FALLO=1
+  adb shell am force-stop "$PKG"
+  adb shell monkey -p "$PKG" -c android.intent.category.LAUNCHER 1 >/dev/null
+  sleep 12
+  PID=$(adb shell pidof "$PKG" | tr -d '\r')
+  adb forward tcp:9222 "localabstract:webview_devtools_remote_$PID" || FALLO=1
+  node .github/scripts/sc-ui-check.mjs "$PKG" --revoked || FALLO=1
+fi
 timeout 60 adb logcat -d > evidence/debug-logcat.txt
 if grep -A3 "FATAL EXCEPTION" evidence/debug-logcat.txt | grep -q "$PKG"; then
   echo "::error::debug: the app crashed"; grep -A20 "FATAL EXCEPTION" evidence/debug-logcat.txt | head -40; FALLO=1

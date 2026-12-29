@@ -136,6 +136,7 @@
     $('selIdioma').value = String(estado.idioma || 12)
     $('selPerfil').value = estado.perfilAuto ? 'auto' : estado.perfil
     $('chkAvisos').checked = estado.avisos !== false
+    $('chkBateria').checked = !!estado.bateria
     $('chkEventos').checked = estado.eventos !== false
   }
   $('ramSlider').oninput = () => { $('ramValor').textContent = $('ramSlider').value + ' MB' }
@@ -144,6 +145,10 @@
   $('selRender').onchange = () => SC.ajuste('renderer', $('selRender').value)
   $('selIdioma').onchange = () => SC.ajuste('idioma', $('selIdioma').value)
   $('chkAvisos').onchange = () => SC.ajuste('avisos', $('chkAvisos').checked ? '1' : '0')
+  $('chkBateria').onchange = () => {
+    SC.ajuste('bateria', $('chkBateria').checked ? '1' : '0')
+    $('chkBateria').checked = !!leerEstado().bateria
+  }
   $('chkEventos').onchange = () => SC.ajuste('eventos', $('chkEventos').checked ? '1' : '0')
   // Switching modpack: installed on the next JUGAR (same instance, so settings, controls and worlds stay)
   $('selPerfil').onchange = () => {

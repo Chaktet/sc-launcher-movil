@@ -383,7 +383,8 @@ object ScPack {
             File(FCLPath.CACHE_DIR, "sc-pack-${installedVersion(c)}.mrpack").takeIf { it.isFile }?.let { guardarOpcionesDelPack(c, it) }
             guardadas = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(KEY_PACK_OPCIONES, null) ?: return
         }
-        for (l in guardadas.split("\n")) if (l.contains(':')) ScAuto.opcion(opciones, l.substringBefore(':'), l.substringAfter(':'))
+        ScAuto.ajustar(opciones, guardadas.lineSequence().filter { it.contains(':') }
+            .associate { it.substringBefore(':') to it.substringAfter(':') })
     }
 
     /** options.txt as ordered key → line ("key:value"), or null when there is none. */
@@ -418,7 +419,7 @@ object ScPack {
         val fromPack = LinkedHashMap(readOptions(f) ?: LinkedHashMap())
         for ((k, line) in pack) fromPack[k] = line
         for ((k, line) in player) if (k !in PACK_OPTION_KEYS) fromPack[k] = line
-        f.writeText(fromPack.values.joinToString("\n", postfix = "\n"), StandardCharsets.UTF_8)
+        replaceOptions(f) { it.writeText(fromPack.values.joinToString("\n", postfix = "\n"), StandardCharsets.UTF_8) }
     }
 
     private const val TECLA_MAPA = "key_gui.xaero_open_map"
@@ -436,7 +437,7 @@ object ScPack {
         val mapa = ScAuto.leer(opciones, TECLA_MAPA)
         if (mapa != null && mapa != pokemon) return
         if (pokemon == "key.keyboard.n") return
-        ScAuto.opcion(opciones, TECLA_MAPA, "key.keyboard.n")
+        ScAuto.ajustar(opciones, mapOf(TECLA_MAPA to "key.keyboard.n"))
     }
 
     private fun fetchManifest(url: String, debugUrl: String?): Manifest {

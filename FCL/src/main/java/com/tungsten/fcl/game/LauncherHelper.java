@@ -243,6 +243,11 @@ public final class LauncherHelper {
                             // 强制分辨率已迁移到游戏内菜单（MenuSetting），启动前同步进静态配置
                             FCLBridge.initForceResolution(menuSetting);
                             LaunchOptions launchOptions = repository.getLaunchOptions(selectedVersion, javaVersionRef.get(), profile.getGameDir(), scaleFactor, cursorOffset, scRequest);
+                            if (scRequest != null && (context.getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+                                // Check only the flag in CI. Do not log the command line or account arguments.
+                                android.util.Log.i("SC-performance", "Battery limit requested: "
+                                        + launchOptions.getJavaArguments().contains("-Dsc.memoria.battery=true"));
+                            }
                             FCLGameLauncher launcher = new FCLGameLauncher(
                                     context,
                                     repository,

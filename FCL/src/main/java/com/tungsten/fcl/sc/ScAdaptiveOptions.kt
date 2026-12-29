@@ -81,12 +81,7 @@ internal object ScAdaptiveOptions {
             applied += direction
         }
         if (changed) {
-            val tmp = File(file.parentFile, "options.txt.sc-adaptive")
-            tmp.writeText(rows.joinToString("\n", postfix = "\n"))
-            if (!tmp.renameTo(file)) {
-                tmp.delete()
-                throw ScError("No se pudo guardar", "No se pudieron ajustar los gráficos. Comprueba el espacio libre.")
-            }
+            replaceOptions(file) { tmp -> tmp.writeText(rows.joinToString("\n", postfix = "\n")) }
         }
         edit.apply()
         return if (changed) applied else null

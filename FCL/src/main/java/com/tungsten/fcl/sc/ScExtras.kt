@@ -195,6 +195,8 @@ object ScExtras {
         val result = args.toMutableList()
         if (ScAuto.automatico(c) && result.none { it.startsWith("-Dsc.memoria.shared=") })
             result.add("-Dsc.memoria.shared=true")
+        if (ScAuto.batterySaver(c) && result.none { it.startsWith("-Dsc.memoria.battery=") })
+            result.add("-Dsc.memoria.battery=true")
         if (request.files.isNotEmpty() && result.none { it.startsWith("-Dfabric.addMods=") }) {
             result.add("-Dfabric.addMods=" + request.files.values.joinToString(File.pathSeparator) { it.absolutePath })
             request.injected = true

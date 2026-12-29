@@ -42,6 +42,17 @@ const ev = async (expr) => {
 }
 await call('Runtime.enable')
 
+if (process.argv.includes('--revoked')) {
+  const state = JSON.parse(await ev('SC.estado()'))
+  const ok = state.perfil === 'lite' && !state.extras.mic && state.extras.voicechat === 'on' &&
+    state.extras.touch && state.bateria
+  const note = (ok ? 'OK' : 'FAIL') + ' Android revoked the microphone, choices survived reopening'
+  writeFileSync('evidence/microphone-revoked.txt', note + '\n')
+  console.log(note)
+  ws.close()
+  process.exit(ok ? 0 : 1)
+}
+
 const informe = []
 // The report is written after every check, so a later crash or hang never hides what already passed or failed
 const comprueba = (cond, msg) => {
@@ -181,6 +192,12 @@ const elige = async (perfil) => {
 }
 const profileState = async () => JSON.parse(await ev('SC.estado()'))
 const initial = await profileState()
+comprueba(initial.gpuDetectada, 'EGL reports the Android renderer')
+comprueba(initial.bateria === false, 'battery cap is off on a new account')
+await ev("document.getElementById('chkBateria').click()")
+comprueba((await profileState()).bateria, 'battery cap opt-in')
+await ev("document.getElementById('chkBateria').click()")
+comprueba(!(await profileState()).bateria, 'battery cap opt-out')
 comprueba(initial.perfilAuto && ['lite', 'movil', 'pro'].includes(initial.perfil), 'automatic profile on first start')
 await elige('lite')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'lite', 'manual SuperLite survives refresh')
@@ -417,6 +434,7 @@ if (EXTRAS) {
     if (!ready) throw new Error('transition failed at ' + target)
     from = target
   }
+  await ev("SC.ajuste('bateria','1')")
   const chosen = await extrasOf()
   comprueba(extraKeys.every(id => chosen[id] === 'on') && chosen.touch, 'all SuperLite preferences survived six transitions')
   // No grant is requested simply because voice chat is enabled.
@@ -427,6 +445,12 @@ if (EXTRAS) {
     await ev("SC.ajuste('extras','lite/mic/1')")
     await sleep(800)
     comprueba((await extrasOf()).micSettings, 'permanent denial offers Android settings')
+    await ev("SC.ajuste('extras','lite/mic/1')")
+    await sleep(1800)
+    const foreground = adb('dumpsys', 'activity', 'activities').split('\n').filter(l => /ResumedActivity/.test(l)).join(' ')
+    comprueba(/com\.android\.settings/.test(foreground), 'microphone settings link opens Android app permissions')
+    adb('input', 'keyevent', 'KEYCODE_BACK')
+    await sleep(1800)
     adb('pm', 'clear-permission-flags', pkg, permission, 'user-set', 'user-fixed')
     adb('pm', 'grant', pkg, permission)
     comprueba((await extrasOf()).mic, 'grant is reflected in Android settings')
@@ -444,6 +468,7 @@ for (let s = 0; s < 120 && !jvm; s += 5) {
 comprueba(jvm, 'JUGAR starts the game (JVMActivity in front)')
 const tJuego = Date.now()
 const logcat = () => execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString()
+if (EXTRAS) comprueba(/SC-performance.*Battery limit requested: true/.test(logcat()), 'battery cap reaches the launch arguments')
 const leeLog = () => adb('sh', '-c', `"tail -c 200000 '${run}/logs/latest.log' 2>/dev/null"`)
 await sleep(60000)
 let caida = logcat().match(/Incompatible mods found|Mod discovery failed|Error analyzing \[[^\]]*\]|OpenJDK exited with code : \d+/g)

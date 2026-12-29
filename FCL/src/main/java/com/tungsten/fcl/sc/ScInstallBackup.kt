@@ -3,6 +3,28 @@ package com.tungsten.fcl.sc
 import android.content.Context
 import java.io.File
 import java.security.MessageDigest
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+
+/** Write beside the target and replace only a complete file. Never delete the old options first. */
+internal fun replaceOptions(target: File, write: (File) -> Unit) {
+    try {
+        val tmp = File.createTempFile("sc-options-", ".tmp", target.parentFile)
+        try {
+            write(tmp)
+            try {
+                Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+            } catch (unsupported: AtomicMoveNotSupportedException) {
+                if (!tmp.renameTo(target)) throw unsupported
+            }
+        } finally {
+            tmp.delete()
+        }
+    } catch (_: java.io.IOException) {
+        throw ScError("No se pudo guardar", "Comprueba el espacio para guardar los ajustes.")
+    }
+}
 
 /** Persist user options before FCL starts. A killed install can retry with the same snapshot. */
 internal class ScInstallBackup(c: Context, runDir: File) {
@@ -28,12 +50,6 @@ internal class ScInstallBackup(c: Context, runDir: File) {
     }
 
     private fun replace(source: File, target: File) {
-        val tmp = File.createTempFile("sc-options-", ".tmp", target.parentFile)
-        try {
-            source.copyTo(tmp, overwrite = true)
-            if (!tmp.renameTo(target)) throw ScError("No se pudo guardar", "Comprueba el espacio para guardar los ajustes.")
-        } finally {
-            tmp.delete()
-        }
+        replaceOptions(target) { tmp -> source.inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } } }
     }
 }

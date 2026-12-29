@@ -91,6 +91,10 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         o.put("perfil", ScPack.profile(activity))
         o.put("perfilInstalado", ScPack.installedProfile(activity))
         o.put("avisos", ScAvisos.activo(activity))
+        o.put("bateria", ScAuto.batterySaver(activity))
+        if ((activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+            o.put("gpuDetectada", ScAuto.gpu(activity).isNotBlank())
+        }
         o.put("eventos", ScRecordatorios.activo(activity))
         o.toString()
     }
@@ -209,6 +213,10 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
 
     @JavascriptInterface
     fun ajuste(clave: String, valor: String) {
+        if (clave == "bateria") {
+            if (!ScPack.changingSettingsLocked() && valor in setOf("0", "1")) ScAuto.setBatterySaver(activity, valor == "1")
+            return
+        }
         if (clave == "perfil" || clave == "extras") {
             if (ScPack.changingSettingsLocked()) return
             return if (clave == "perfil") ScAuto.elegirPerfil(activity, valor) else ScExtras.select(activity, valor)

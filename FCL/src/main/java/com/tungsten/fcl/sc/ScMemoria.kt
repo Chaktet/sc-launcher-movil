@@ -105,10 +105,9 @@ object ScMemoria {
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
                     "Activa «Memoria automática» en Ajustes o sube la memoria."
             ScPack.installedProfile(c) != ScPack.PROFILE_LITE -> {
-                val next = ScAuto.sinMemoria(c)
-                "Faltó memoria para cargar las texturas del servidor. " +
-                    if (next != null) "Al pulsar JUGAR se instalará $next."
-                    else "Elige un modpack más ligero en Ajustes o cierra otras apps antes de jugar."
+                ScAuto.memoryPressure(c)
+                "Faltó memoria para cargar las texturas. Cierra otras aplicaciones antes de jugar. " +
+                    "Puedes elegir un modpack más ligero en Ajustes."
             }
             else ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +

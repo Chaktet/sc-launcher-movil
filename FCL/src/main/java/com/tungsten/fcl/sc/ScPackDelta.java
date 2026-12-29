@@ -1,0 +1,225 @@
+package com.tungsten.fcl.sc;
+
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.io.RandomAccessFile;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.security.DigestOutputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.Arrays;
+
+/**
+ * Copy unchanged raw ZIP records (including their local headers) from the preceding
+ * archive. Only metadata and gaps travel over the network. The central directory
+ * is a hint, never a source of filesystem paths or proof of integrity.
+ * Accept a new file only after matching the digest of the complete release.
+ */
+public final class ScPackDelta {
+    private static final int MAX_DIRECTORY = 12 * 1024 * 1024;
+    private static final int MAX_RECORDS = 120_000;
+    private static final int MAX_RANGES = 18;
+    private static final int FOOTER = 98; // classic EOCD with optional fixed Zip64 footer, no comment
+
+    private ScPackDelta() {}
+
+    public interface Source {
+        void read(int offset, int length, OutputStream sink) throws IOException;
+    }
+
+    private static void check(boolean ok) throws IOException {
+        if (!ok) throw new IOException("Unsupported archive, using full download");
+    }
+
+    private static int directoryOffset(byte[] footer, int length) throws IOException {
+        ByteBuffer b = ByteBuffer.wrap(footer).order(ByteOrder.LITTLE_ENDIAN);
+        int p = FOOTER - 22;
+        check(b.getInt(p) == 0x06054b50 && b.getInt(p + 4) == 0 && b.getShort(p + 20) == 0);
+        int pos = b.getInt(p + 16);
+        check(pos > 0 && pos <= length - FOOTER && length - pos <= MAX_DIRECTORY);
+        return pos;
+    }
+
+    private static final class Records {
+        final int[] offsets, lengths;
+        final long[] keys;
+
+        Records(byte[] tail, int base) throws IOException {
+            ByteBuffer b = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
+            int end = tail.length - 22;
+            int n = b.getShort(end + 10) & 0xffff;
+            if (n == 65535) {
+                end -= 76;
+                check(end > 0 && b.getInt(end) == 0x06064b50 && b.getLong(end + 4) == 44
+                        && b.getLong(end + 48) == base && b.getLong(end + 32) <= MAX_RECORDS);
+                n = (int) b.getLong(end + 32);
+            }
+            check(n > 0 && n <= MAX_RECORDS && n <= end / 46);
+            offsets = new int[n];
+            lengths = new int[n];
+            keys = new long[n];
+            int p = 0;
+            for (int i = 0; i < n; i++) {
+                check(p <= end - 46 && b.getInt(p) == 0x02014b50);
+                int nameEnd = p + 46 + (b.getShort(p + 28) & 0xffff);
+                int next = nameEnd + (b.getShort(p + 30) & 0xffff) + (b.getShort(p + 32) & 0xffff);
+                check(next <= end);
+                // A fast in-memory lookup on name, flags, timestamp, sizes and CRC. A collision
+                // can only cause fallback: full SHA-256/512 is checked before promotion.
+                long key = 1;
+                for (int k = p + 8; k < p + 28; k++) key = 31 * key + tail[k];
+                for (int k = p + 46; k < nameEnd; k++) key = 31 * key + tail[k];
+                keys[i] = key;
+                int start = b.getInt(p + 42);
+                check(start < base && (i == 0 ? start == 0 : start > offsets[i-1]));
+                offsets[i] = start;
+                if (i > 0) lengths[i-1] = start - offsets[i-1];
+                p = next;
+            }
+            check(p == end);
+            lengths[n-1] = base - offsets[n-1];
+        }
+
+        static Records local(RandomAccessFile file) throws IOException {
+            long length = file.length();
+            check(length > FOOTER && length < Integer.MAX_VALUE);
+            byte[] footer = new byte[FOOTER];
+            file.seek(length - FOOTER);
+            file.readFully(footer);
+            int offset = directoryOffset(footer, (int) length);
+            byte[] tail = new byte[(int)length - offset];
+            file.seek(offset);
+            file.readFully(tail);
+            return new Records(tail, offset);
+        }
+
+        // Bounded open addressing, primitive arrays to avoid a per-file object graph on phones.
+        int[] match(Records old) {
+            int[] table = new int[Integer.highestOneBit(old.keys.length) * 4];
+            int mask = table.length - 1;
+            for (int i = 0; i < old.keys.length; i++) {
+                int slot = Long.hashCode(old.keys[i]);
+                for (int j = 0; j < 32; j++) {
+                    int k = (slot+j)&mask;
+                    if (table[k] == 0) { table[k] = i + 1; break; }
+                }
+            }
+            int[] reuse = new int[keys.length];
+            Arrays.fill(reuse, -1);
+            for (int i = 0; i < keys.length; i++) {
+                int slot = Long.hashCode(keys[i]);
+                for (int j = 0; j < 32; j++) {
+                    int k = table[(slot+j)&mask] - 1;
+                    if (k < 0) break;
+                    if (old.keys[k] == keys[i] && old.lengths[k] == lengths[i]) {
+                        reuse[i] = old.offsets[k];
+                        break;
+                    }
+                }
+            }
+            return reuse;
+        }
+    }
+
+    private static byte[] bytes(Source remote, int offset, int size) throws IOException {
+        byte[] bytes = new byte[size];
+        var out = new OutputStream() {
+            int position;
+            @Override public void write(int value) throws IOException {
+                check(position < bytes.length);
+                bytes[position++] = (byte) value;
+            }
+            @Override public void write(byte[] data, int start, int count) throws IOException {
+                check(count <= bytes.length - position);
+                System.arraycopy(data, start, bytes, position, count);
+                position += count;
+            }
+        };
+        remote.read(offset, size, out);
+        check(out.position == size);
+        return bytes;
+    }
+
+    private static int[] plan(Records next, Records old, int length, int offset) throws IOException {
+        int[] reuse = next.match(old);
+        // Merge nearby network gaps without re-fetching large unchanged records.
+        int gap = -1;
+        for (int i = 0; i < reuse.length; i++) {
+            if (reuse[i] >= 0) continue;
+            if (gap >= 0 && next.offsets[i] - next.offsets[gap] - next.lengths[gap] < 32768)
+                Arrays.fill(reuse, gap+1, i, -1);
+            gap = i;
+        }
+        int ranges = 0, network = length - offset;
+        for (int i = 0; i < reuse.length; i++) {
+            if (reuse[i] >= 0) continue;
+            network += next.lengths[i];
+            if (i == 0 || reuse[i-1] >= 0) ranges++;
+        }
+        check(ranges <= MAX_RANGES && network < length * 0.78);
+        return reuse;
+    }
+
+    /** Destination must be a fresh temporary sibling. Caller owns the final atomic rename. */
+    public static long build(File base, File dest, long expectedSize, String expectedHex,
+                             Source remote, Runnable checkCancellation) throws IOException {
+        check(expectedSize > 1_048_576 && expectedSize < Integer.MAX_VALUE);
+        check(expectedHex.matches("[0-9a-f]{64}|[0-9a-f]{128}"));
+        int length = (int) expectedSize;
+        MessageDigest digest;
+        try {
+            digest = MessageDigest.getInstance(expectedHex.length() == 64 ? "SHA-256" : "SHA-512");
+        } catch (NoSuchAlgorithmException ex) { throw new IOException(ex); }
+        try (RandomAccessFile source = new RandomAccessFile(base, "r")) {
+            Records old = Records.local(source);
+            checkCancellation.run();
+            byte[] footer = bytes(remote, length - FOOTER, FOOTER);
+            int offset = directoryOffset(footer, length);
+            byte[] tail = bytes(remote, offset, length - offset);
+            Records next = new Records(tail, offset);
+            int[] reuse = plan(next, old, length, offset);
+            long transferred = FOOTER + tail.length;
+            check(dest.createNewFile());
+            boolean complete = false;
+            try {
+                try (var out = new DigestOutputStream(new BufferedOutputStream(new FileOutputStream(dest), 128 * 1024), digest)) {
+                    byte[] block = new byte[128 * 1024];
+                    for (int i = 0; i < reuse.length;) {
+                        checkCancellation.run();
+                        int first = i++;
+                        int count = next.lengths[first];
+                        while (i < reuse.length && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
+                            count += next.lengths[i++];
+                        if (reuse[first] < 0) {
+                            remote.read(next.offsets[first], count, out);
+                            transferred += count;
+                        } else {
+                            source.seek(reuse[first]);
+                            while (count > 0) {
+                                checkCancellation.run();
+                                int n = Math.min(count, block.length);
+                                source.readFully(block, 0, n);
+                                out.write(block, 0, n);
+                                count -= n;
+                            }
+                        }
+                    }
+                    out.write(tail);
+                }
+                checkCancellation.run();
+                check(dest.length() == length);
+                byte[] sum = digest.digest();
+                for (int i = 0; i < sum.length; i++)
+                    check((sum[i] & 255) == Integer.parseInt(expectedHex.substring(2*i, 2*i+2), 16));
+                complete = true;
+                return transferred;
+            } finally {
+                if (!complete) dest.delete();
+            }
+        }
+    }
+}

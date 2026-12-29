@@ -175,10 +175,36 @@ const initial = await profileState()
 comprueba(initial.perfilAuto && ['lite', 'movil', 'pro'].includes(initial.perfil), 'automatic profile on first start')
 await elige('lite')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'lite', 'manual SuperLite survives refresh')
+const extraKeys = ['voicechat', 'emotecraft', 'xaerominimap', 'xaeroworldmap']
+const extrasOf = async () => (await profileState()).extras
+const off = await extrasOf()
+comprueba(extraKeys.every(k => off[k] === 'off') && !off.touch, 'SuperLite downloads no extras by default')
+await ev(`document.querySelector('[data-p=ajustes]').click();document.getElementById('btnExtras').click()`)
+await sleep(400)
+shot('ui-4-extras')
+for (const id of [...extraKeys, 'touch']) {
+  await ev(`document.querySelector('[data-extra="${id}"]').click()`)
+}
+const enabled = await extrasOf()
+comprueba(extraKeys.every(k => enabled[k] === 'on') && enabled.touch && enabled.mic === off.mic,
+  'touch and all extras opt in without changing microphone permissions')
+await ev(`document.getElementById('dlgSi').click();SC.ajuste('extras','pro/voicechat/0');SC.ajuste('extras','lite/other/1')`)
+comprueba((await extrasOf()).voicechat === 'on' && !('other' in await extrasOf()), 'reject a stale profile and unlisted mods')
+await elige('pro')
+const proExtras = await extrasOf()
+comprueba(extraKeys.every(k => proExtras[k] === 'base'), 'PRO uses its own mods, never duplicate downloads')
+await elige('lite')
+const back = await extrasOf()
+comprueba(extraKeys.every(k => back[k] === 'on'), 'returning to SuperLite preserves its extras')
+for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/0')`)
 await elige('auto')
 comprueba((await profileState()).perfilAuto && (await profileState()).perfil === initial.perfil, 'automatic device choice restored')
 await elige('movil')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'movil', 'manual Lite before installation')
+const lightExtras = await extrasOf()
+comprueba(lightExtras.voicechat === 'base' && lightExtras.emotecraft === 'base' &&
+  lightExtras.xaerominimap === 'off' && lightExtras.xaeroworldmap === 'off' && !lightExtras.touch,
+  'Lite keeps voice and emotes with neither map enabled')
 // SC_PACK_PRUEBA (workflow input pack_prueba): a not yet published mobile modpack manifest, installed instead of the
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
 const PACK_PRUEBA = process.env.SC_PACK_PRUEBA || ''

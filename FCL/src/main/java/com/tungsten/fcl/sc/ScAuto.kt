@@ -35,7 +35,6 @@ object ScAuto {
     private const val K_BUENO = "rend_bueno"
     private const val K_BUENAS = "rend_buenas"
     private const val K_GAMA_HECHA = "rend_gama_hecha"
-    private const val K_ESCALA_ORIGINAL = "rend_escala_original"
     private const val K_GPU = "gpu"
 
     private fun p(c: Context) = c.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -48,6 +47,7 @@ object ScAuto {
         if (causa == "mods" || causa == "mixin") e.putBoolean(K_REPARAR, true)
         if (causa == "graficos" || causa == "nativo") e.putBoolean(K_RENDER, true)
         e.putInt(K_SEGUIDOS, p(c).getInt(K_SEGUIDOS, 0) + 1).commit()
+        ScExtras.recover(c, cierresSeguidos(c))
     }
 
     @JvmStatic
@@ -67,14 +67,35 @@ object ScAuto {
 
     private const val K_TIER = "auto_tier_v1"
 
-    fun automatico(c: Context) = !p(c).getBoolean(K_ELEGIDO, false)
+    // Opt existing installations into adaptation once, keeping the effective base and the
+    // user's graphics, renderer and heap. Later explicit choices always win.
+    @Synchronized
+    private fun migrate(c: Context) {
+        val pr = p(c)
+        if (pr.contains("auto_v2_previous")) return
+        val installed = ScPack.installedVersion(c) != null
+        val selected = pr.getBoolean(K_ELEGIDO, false)
+        val edit = pr.edit().putString("auto_v2_previous", if (installed || selected) ScPack.profile(c) else "new")
+            .putBoolean(K_ELEGIDO, false)
+        if (installed || selected) edit.putBoolean(K_TIER, true).putBoolean(K_GAMA_HECHA, true)
+        edit.apply()
+    }
+
+    fun automatico(c: Context): Boolean {
+        migrate(c)
+        return !p(c).getBoolean(K_ELEGIDO, false)
+    }
 
     @Synchronized
     fun elegirPerfil(c: Context, valor: String) {
         if (valor !in setOf("auto", ScPack.PROFILE_LITE, ScPack.PROFILE_LIGHT, ScPack.PROFILE_PRO)) return
+        migrate(c)
         val auto = valor == "auto"
         p(c).edit().putBoolean(K_ELEGIDO, !auto).remove(K_SIN_MEMORIA).remove(K_TIER).apply()
-        if (auto) perfilInicial(c, true) else ScPack.setProfile(c, valor)
+        if (auto) perfilInicial(c, true) else {
+            ScPack.setProfile(c, valor)
+            p(c).edit().remove(K_LENTO).remove(K_BUENO).putInt(K_BUENAS, 0).apply()
+        }
     }
 
     // Classify once. Keep automatic fallbacks across launches and respect earlier manual choices.
@@ -82,8 +103,15 @@ object ScAuto {
     fun perfilInicial(c: Context, reset: Boolean = false) {
         val prefs = p(c)
         if (!automatico(c) || prefs.getBoolean(K_TIER, false)) return
+        // A lower tier can remove voice, maps or skins. Adjust workload in place after
+        // installation; only a deliberate manual choice may change the feature set.
+        if (ScPack.installedVersion(c) != null) {
+            ScPack.setProfile(c, ScPack.installedProfile(c))
+            prefs.edit().putBoolean(K_TIER, true).apply()
+            return
+        }
         val keepLow = !reset && (ScPack.profile(c) == ScPack.PROFILE_LITE ||
-            prefs.getBoolean(K_SIN_MEMORIA, false) || nivel(c) >= 5)
+            prefs.getBoolean(K_SIN_MEMORIA, false) || nivel(c) >= NIVEL_MAX)
         val perfil = when {
             keepLow || !ScMemoria.cabeMovil(c) -> ScPack.PROFILE_LITE
             else -> when (gama(c)) {
@@ -96,17 +124,8 @@ object ScAuto {
         prefs.edit().putBoolean(K_TIER, true).remove(K_SIN_MEMORIA).apply()
     }
 
-    @Synchronized
-    fun sinMemoria(c: Context): String? {
-        if (!automatico(c)) return null
-        val next = when (ScPack.installedProfile(c)) {
-            ScPack.PROFILE_PRO -> if (ScPack.profile(c) != ScPack.PROFILE_LITE) ScPack.PROFILE_LIGHT else ScPack.PROFILE_LITE
-            ScPack.PROFILE_LIGHT -> ScPack.PROFILE_LITE
-            else -> return null
-        }
-        ScPack.setProfile(c, next)
-        p(c).edit().putBoolean(K_TIER, true).remove(K_SIN_MEMORIA).apply()
-        return if (next == ScPack.PROFILE_LIGHT) "Lite" else "SuperLite (sin skins especiales)"
+    fun memoryPressure(c: Context) {
+        if (automatico(c)) p(c).edit().putString(K_LENTO, "memory").remove(K_BUENO).apply()
     }
 
     /** Right after the first install: a view distance this phone can carry (the pack ships 3). */
@@ -124,14 +143,8 @@ object ScAuto {
     // ---- before each game: performance ladder and safe mode ----
 
     /**
-     * Felix 28-10, «escalera automática»: a performance level 0..5 that each laggy game (under 20 FPS for two minutes,
-     * or a hot phone) moves one step down and three smooth games in a row (over 45 FPS for 10 minutes) one step up.
-     *  1 fast graphics, no clouds or shadows, fewer particles, no biome blend
-     *  2 + view distance at most 4, simulation 5, no mipmaps
-     *  3 + game resolution 75 % (FCL's window scale: the biggest FPS gain on a phone)
-     *  4 + view distance 2, minimal particles, resolution 60 %
-     *  5 + SuperLite on the next launch in automatic mode
-     * The first JUGAR after this version starts at the level of the phone's class ([gama]).
+     * Downgrade workload after sustained stutter or heat, recover after three smooth
+     * sessions. Keep the full display resolution, installed features and personal overrides.
      */
     fun antesDeJugar(c: Context, opciones: File) {
         if (consumirModoSeguro(c)) {
@@ -141,6 +154,11 @@ object ScAuto {
             return
         }
         val pr = p(c)
+        if (!automatico(c)) {
+            ScAdaptiveOptions.apply(c, opciones, 0)
+            pr.edit().remove(K_LENTO).remove(K_BUENO).putInt(K_NIVEL, 0).apply()
+            return
+        }
         if (!pr.getBoolean(K_GAMA_HECHA, false)) {
             val inicial = when (gama(c)) { "baja" -> 3; "media" -> 1; else -> 0 }
             pr.edit().putBoolean(K_GAMA_HECHA, true).apply()
@@ -158,9 +176,12 @@ object ScAuto {
             val n = nivel(c)
             if (n >= NIVEL_MAX) return
             aplicarNivel(c, opciones, n + 1)
-            ponerNota(c, (if (lento == "calor") "La última vez el móvil se calentó" else "La última vez el juego iba a tirones") +
-                (if (nivel(c) == NIVEL_MAX) ". La próxima vez se instalará SuperLite."
-                 else ": hemos bajado los gráficos un poco para que vaya más fluido."))
+            val reason = when (lento) {
+                "calor" -> "El móvil se calentó"
+                "memory" -> "Faltó memoria"
+                else -> "El juego iba a tirones"
+            }
+            ponerNota(c, "$reason. Ajustamos el rendimiento sin cambiar tus mods.")
         } else if (bueno) {
             val buenas = pr.getInt(K_BUENAS, 0) + 1
             if (buenas < 3 || nivel(c) == 0) { pr.edit().putInt(K_BUENAS, buenas).apply(); return }
@@ -169,55 +190,18 @@ object ScAuto {
         }
     }
 
-    private const val NIVEL_MAX = 5
-    private fun nivel(c: Context) = p(c).getInt(K_NIVEL, 0)
-    /** The performance step in use (0 = full graphics … 5), for the support report. */
+    private const val NIVEL_MAX = 4
+    private fun nivel(c: Context) = p(c).getInt(K_NIVEL, 0).coerceIn(0, NIVEL_MAX)
     fun nivelActual(c: Context) = nivel(c)
 
-    /** Goes down to [n], applying every step up to it (each only lowers what is above its value). */
     private fun aplicarNivel(c: Context, opciones: File, n: Int) {
-        val dist = { max: Int -> leer(opciones, "renderDistance")?.toIntOrNull()?.let { if (it > max) opcion(opciones, "renderDistance", "$max") } }
-        if (n >= 1) {
-            opcion(opciones, "graphicsMode", "0"); opcion(opciones, "renderClouds", "\"false\"")
-            opcion(opciones, "entityShadows", "false"); opcion(opciones, "biomeBlendRadius", "0")
-            if ((leer(opciones, "particles")?.toIntOrNull() ?: 0) < 1) opcion(opciones, "particles", "1")
-        }
-        if (n >= 2) { dist(4); opcion(opciones, "simulationDistance", "5"); opcion(opciones, "mipmapLevels", "0") }
-        if (n >= 3) escala(c, 0.75)
-        if (n >= 4) { dist(2); opcion(opciones, "particles", "2"); escala(c, 0.6) }
-        var final = n
-        if (n >= 5) {
-            if (ScPack.profile(c) != ScPack.PROFILE_LITE && automatico(c)) ScPack.setProfile(c, ScPack.PROFILE_LITE)
-            else final = 4
-        }
-        p(c).edit().putInt(K_NIVEL, final).apply()
-    }
-
-    /** One step back up: the resolution and one more view distance come back (graphics stay fast). */
-    private fun subirNivel(c: Context, opciones: File) {
-        val n = nivel(c) - 1
-        if (n < 4) escala(c, 0.75, subir = true)
-        if (n < 3) escala(c, p(c).getFloat(K_ESCALA_ORIGINAL, 1f).toDouble(), subir = true)
-        val d = leer(opciones, "renderDistance")?.toIntOrNull()
-        val tope = when (n) { 0, 1 -> distanciaPorMemoria(c); 2, 3 -> 4; else -> 2 }
-        if (d != null && d < tope) opcion(opciones, "renderDistance", "${d + 1}")
+        ScAdaptiveOptions.apply(c, opciones, n)
         p(c).edit().putInt(K_NIVEL, n).apply()
-        ponerNota(c, "El juego va fluido: hemos subido un poco la calidad.")
     }
 
-    /** FCL's game resolution (menu_setting.json «windowScale», read at launch by LauncherHelper). Only lowers it,
-     * unless [subir]; the player's own value is kept to restore it. A missing file is left alone (FCL's default 100 %). */
-    private fun escala(c: Context, valor: Double, subir: Boolean = false) {
-        runCatching {
-            val f = File(com.tungsten.fclauncher.utils.FCLPath.FILES_DIR, "menu_setting.json")
-            if (!f.isFile) return
-            val j = org.json.JSONObject(f.readText())
-            val actual = j.optDouble("windowScale", 1.0)
-            if (!p(c).contains(K_ESCALA_ORIGINAL)) p(c).edit().putFloat(K_ESCALA_ORIGINAL, actual.toFloat()).apply()
-            if (if (subir) valor <= actual else valor >= actual) return
-            j.put("windowScale", valor)
-            f.writeText(j.toString(2))
-        }
+    private fun subirNivel(c: Context, opciones: File) {
+        aplicarNivel(c, opciones, (nivel(c) - 1).coerceAtLeast(0))
+        ponerNota(c, "El juego va fluido. Recuperamos tus ajustes poco a poco.")
     }
 
     private fun distanciaPorMemoria(c: Context): Int {
@@ -279,6 +263,7 @@ object ScAuto {
      */
     @JvmStatic
     fun vigilarRendimiento(activity: Activity) {
+        if (!automatico(activity)) return
         val c = activity.applicationContext
         Thread({
             runCatching {

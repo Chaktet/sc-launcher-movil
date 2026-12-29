@@ -1,0 +1,76 @@
+import com.tungsten.fcl.sc.ScPackDelta;
+import java.io.*;
+import java.nio.file.*;
+import java.security.MessageDigest;
+import java.util.HexFormat;
+import java.util.concurrent.CancellationException;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
+
+/** Standalone JVM exercise of the range assembler. Optional arguments are two real pack paths. */
+public final class ScPackDeltaTest {
+    static void write(File file, int n) throws IOException {
+        try(var z = new ZipOutputStream(new FileOutputStream(file))) {
+            var random = new java.util.Random(55);
+            for (int i=0; i<30; i++) {
+                byte[] block = new byte[120000];
+                random.nextBytes(block);
+                if (i % 10 == 0) block[0] = (byte)n;
+                var entry = new ZipEntry("overrides/test" + i);
+                entry.setTime(1700000000000L);
+                z.putNextEntry(entry);
+                z.write(block);
+                z.closeEntry();
+            }
+        }
+    }
+
+    static void exercise(File old, File next, Path root, String test) throws Exception {
+        File tmp = root.resolve(test + ".tmp").toFile();
+        var digest = MessageDigest.getInstance(test.equals("sha512") ? "SHA-512" : "SHA-256");
+        try(var stream = new java.security.DigestInputStream(new FileInputStream(next),digest)) {
+            stream.transferTo(OutputStream.nullOutputStream());
+        }
+        String hash = HexFormat.of().formatHex(digest.digest());
+        int[] calls = {0};
+        long[] bytes = {0};
+        boolean fail = test.startsWith("error");
+        try(var data = new RandomAccessFile(next,"r")) {
+            long size = ScPackDelta.build(old,tmp,next.length(),hash,(start,count,out) -> {
+                calls[0]++;
+                data.seek(start);
+                if(test.equals("error-cut")) count--;
+                byte[] buf=new byte[65536];
+                while(count>0) {
+                    int n=Math.min(count,buf.length);
+                    data.readFully(buf,0,n);
+                    if(test.equals("error-corrupt") && calls[0]>=3) buf[0]^=1;
+                    out.write(buf,0,n);
+                    bytes[0]+=n;
+                    count-=n;
+                }
+            }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); });
+            if(fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
+                throw new AssertionError(test);
+            Files.delete(tmp.toPath());
+            System.out.println(test+" bytes="+size+" full="+next.length()+" calls="+calls[0]);
+        } catch(IOException | CancellationException e) {
+            if(!fail) throw e;
+            if(tmp.exists()) throw new AssertionError("Left unfinished file");
+            System.out.println(test+" OK");
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        Path root=Files.createTempDirectory("sc-range");
+        if(args.length==2) {
+            exercise(new File(args[0]),new File(args[1]),root,"sha512");
+        } else {
+            File a=root.resolve("a.zip").toFile(), b=root.resolve("b.zip").toFile();
+            write(a,1);write(b,2);
+            for (String s : new String[]{"sha256","sha512","error-cut","error-corrupt","error-cancel"}) exercise(a,b,root,s);
+            Files.delete(a.toPath()); Files.delete(b.toPath());
+        }
+        Files.delete(root);
+    }
+}

@@ -436,7 +436,8 @@ public class FCLGameRepository extends DefaultGameRepository {
                 .setVersionName(version)
                 .setProfileName(FCLApp.getAppContext().getString(R.string.app_name))
                 .setGameArguments(StringUtils.tokenize(vs.getMinecraftArgs()))
-                .setJavaArguments(StringUtils.tokenize(vs.getJavaArgs()))
+                .setJavaArguments(com.tungsten.fcl.sc.ScExtras.arguments(FCLApp.getAppContext(), version,
+                        StringUtils.tokenize(vs.getJavaArgs())))
                 .setMaxMemory(maxMemory)
                 // Xms=Xmx 会让 G1 按峰值全量提交物理内存且不收缩堆，白占内存易触发系统杀进程与温控，故 Xms 取小值让堆按需增长
                 .setMinMemory(Math.min(512, maxMemory))

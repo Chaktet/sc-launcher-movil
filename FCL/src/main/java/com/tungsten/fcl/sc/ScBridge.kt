@@ -87,6 +87,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         o.put("idioma", LocaleUtils.getLanguage(activity))
         o.put("pack", ScPack.installedVersion(activity) ?: "")
         o.put("perfilAuto", ScAuto.automatico(activity))
+        o.put("extras", ScExtras.state(activity))
         o.put("perfil", ScPack.profile(activity))
         o.put("perfilInstalado", ScPack.installedProfile(activity))
         o.put("avisos", ScAvisos.activo(activity))
@@ -208,7 +209,10 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
 
     @JavascriptInterface
     fun ajuste(clave: String, valor: String) {
-        if (clave == "perfil") return ScAuto.elegirPerfil(activity, valor)
+        if (clave == "perfil" || clave == "extras") {
+            if (ScPack.changingSettingsLocked()) return
+            return if (clave == "perfil") ScAuto.elegirPerfil(activity, valor) else ScExtras.select(activity, valor)
+        }
         main.post {
             val s = activeSetting()
             when (clave) {

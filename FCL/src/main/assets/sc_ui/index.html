@@ -237,7 +237,8 @@
               <option value="movil">Lite</option>
               <option value="pro">PRO</option>
             </select>
-            <button id="btnAvanzado" class="btn" type="button">Opciones avanzadas</button>
+            <button id="btnExtras" class="btn" type="button">Extras</button>
+            <button id="btnAvanzado" class="btn" type="button">Avanzado</button>
           </div>
         </div>
       </div>
@@ -259,6 +260,14 @@
     <div id="dialogo" class="sc2Frame" role="dialog" aria-modal="true">
       <div class="dlgCab"><span class="dlgIcono">i</span><h2 class="pixel" id="dlgTitulo"></h2></div>
       <p id="dlgTexto"></p>
+      <div id="extras" hidden>
+        <label class="ajCheck"><input type="checkbox" data-extra="voicechat">Voz <span></span></label>
+        <label class="ajCheck"><input type="checkbox" data-extra="emotecraft">Emotes <span></span></label>
+        <label class="ajCheck"><input type="checkbox" data-extra="xaerominimap">Minimapa <span></span></label>
+        <label class="ajCheck"><input type="checkbox" data-extra="xaeroworldmap">Mapa del mundo <span></span></label>
+        <label class="ajCheck"><input type="checkbox" data-extra="touch">Añadir botones al control predeterminado</label>
+        <button type="button" id="btnMicro" class="btn">Permitir el uso del micrófono</button>
+      </div>
       <div class="filaBotones">
         <button id="dlgNo" class="btn" type="button"></button>
         <button id="dlgSi" class="btn btnAzul" type="button"></button>

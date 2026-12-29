@@ -75,6 +75,8 @@ object ScPack {
     @Volatile private var tareaActual: TaskExecutor? = null
     @Volatile private var conexionActual: HttpURLConnection? = null
 
+    fun changingSettingsLocked() = running.get() && !enFondo
+
     fun cancelar() {
         if (!running.get()) return
         cancelado = true
@@ -238,7 +240,7 @@ object ScPack {
             // scratch over the folder instead, with a clean mods/ so nothing of the half install stays
             val update = hasInstance && repo.getModpackConfiguration(INSTANCE).isFile
             if (hasInstance && !update) {
-                File(runDir, "mods").deleteRecursively()
+                preserveMods(runDir)
                 // FCL refuses to install over a version that has no modpack.cfg («Version … already exists», CI 27-10):
                 // its version file goes too, so it installs as new; options.txt and the rest of the folder stay
                 repo.getVersionJson(INSTANCE).delete()
@@ -258,7 +260,7 @@ object ScPack {
                         // the pack is installed again from scratch over the folder, the way a first install does
                         Logging.LOG.log(Level.WARNING, "SC pack: update failed, installing from scratch")
                         ui("Reinstalando el modpack desde cero…", -1)
-                        File(runDir, "mods").deleteRecursively()
+                        preserveMods(runDir)
                     } else {
                         // A download cut mid-install (SC-40 ModpackCompletionException, 0.1.20, 28-10: one player retried
                         // six times by hand) is retried by itself after a pause; the mods already downloaded stay in
@@ -311,6 +313,7 @@ object ScPack {
         reponerPacks(activity, opciones)
         teclaDelMapa(opciones)
         ScAuto.antesDeJugar(activity, opciones)
+        ScExtras.prepare(activity, runDir, ::siCancelado, { conexionActual = it })
         selectAndConfigure(serverFor(activity))
     }
 
@@ -394,6 +397,7 @@ object ScPack {
         val j = JSONObject(httpText(debugUrl ?: url))
         val m = Manifest(j.getString("version"), j.getString("url"), j.getString("sha256").lowercase(), j.getLong("size"))
         val u = URL(m.url)
+        require(m.version.matches(Regex("[a-zA-Z0-9][a-zA-Z0-9._+-]{0,99}")) && m.size in 1L..1_073_741_824L)
         require(debugUrl != null || (u.protocol == "https" && u.host in ALLOWED_PACK_HOSTS)) { "pack URL not allowed: ${m.url}" }
         require(Regex("^[0-9a-f]{64}$").matches(m.sha256)) { "bad sha256" }
         return m
@@ -423,6 +427,21 @@ object ScPack {
             }
             val part = File(dir, target.name + ".part")
             if (part.length() > m.size) part.delete()
+            // A resumable transfer wins over starting a new delta.
+            val previous = dir.listFiles()?.filter { it != target && it.isFile &&
+                it.name.startsWith("sc-pack-") && it.name.endsWith(".mrpack") }?.maxByOrNull { it.lastModified() }
+            if (previous != null && part.length() == 0L) {
+                val tmp = File(dir, target.name + ".delta")
+                tmp.delete()
+                if (!silencioso) ui("Reutilizando archivos del móvil…", -1)
+                if (ScRanges.assemble(previous, tmp, m.url, m.size, m.sha256, ::siCancelado, { conexionActual = it })) {
+                    siCancelado()
+                    if (tmp.renameTo(target)) return target
+                    tmp.delete()
+                }
+            }
+            if (part.length() == m.size && sha256(part) == m.sha256 && part.renameTo(target)) return target
+            if (part.length() == m.size) part.delete()
             val urls = listOf(m.url) + listOfNotNull(
                 URL(m.url).takeIf { it.host == "descargas.servidorcobblemon.es" }?.let { m.url.replaceFirst("://descargas.", "://directo.") })
             var ultimo: Exception? = null
@@ -467,11 +486,14 @@ object ScPack {
         val c = URL(url).openConnection() as HttpURLConnection
         c.connectTimeout = 15000
         c.readTimeout = 30000
+        c.setRequestProperty("Accept-Encoding", "identity")
         if (desde > 0) c.setRequestProperty("Range", "bytes=$desde-")
         conexionActual = c
         try {
             val code = c.responseCode
             val anadir = desde > 0 && code == 206
+            if (code == 206 && c.getHeaderField("Content-Range") != "bytes $desde-${m.size-1}/${m.size}")
+                throw java.io.IOException("Wrong range")
             if (code != 200 && code != 206) throw java.io.IOException("HTTP $code")
             java.io.FileOutputStream(part, anadir).buffered(128 * 1024).use { out ->
                 c.inputStream.use { input ->
@@ -498,6 +520,29 @@ object ScPack {
         }
     }
 
+    // If FCL must start over, keep the player's directory recoverable instead of deleting it.
+    private fun preserveMods(runDir: File) {
+        val mods = File(runDir, "mods")
+        if (!mods.exists()) return
+        val copy = File(runDir, "sc-backup-mods-${System.currentTimeMillis()}")
+        if (!mods.isDirectory || mods.canonicalFile != mods.absoluteFile || copy.exists() || !mods.renameTo(copy))
+            throw ScError("No se pudo guardar", "No pudimos guardar una copia de tus mods. Revisa el espacio libre.")
+    }
+
+    private fun resourceDelta(index: com.tungsten.fclcore.mod.modrinth.ModrinthManifest, runDir: File): Pair<File, File>? {
+        val f = index.files.singleOrNull { it.path == "resourcepacks/SC-Pack-Movil.zip" ||
+            it.path == "resourcepacks/SC-Pack.zip" } ?: return null
+        val digest = f.hashes["sha512"]?.lowercase() ?: return null
+        val source = f.downloads.firstOrNull()?.toExternalForm() ?: return null
+        val old = File(runDir, f.path)
+        if (!old.isFile || old.length() == f.fileSize.toLong() || old.canonicalFile != old.absoluteFile) return null
+        val tmp = File(old.parentFile, old.name + ".sc-new")
+        if (tmp.isFile) tmp.delete()
+        ui("Reutilizando texturas…", -1)
+        return if (ScRanges.assemble(old, tmp, source, f.fileSize.toLong(), digest, ::siCancelado, { conexionActual = it }))
+            tmp to old else null
+    }
+
     /** Installs or updates the instance with FCL's own modpack tasks and waits for them, reporting progress. */
     private fun install(profile: com.tungsten.fcl.setting.Profile, mrpack: File, update: Boolean) {
         val modpack = ModpackHelper.readModpackManifest(mrpack.toPath(), StandardCharsets.UTF_8)
@@ -506,8 +551,25 @@ object ScPack {
             // as a single step («0 / 1 pasos» for minutes, Felix 27-10) and never deletes those copies, so every pack
             // update filled the phone a bit more. The Modrinth install task updates by itself: with the old
             // modpack.cfg it removes the files the new pack dropped and keeps the rest.
-            com.tungsten.fclcore.mod.modrinth.ModrinthInstallTask(profile.getDependency(), mrpack, modpack,
-                modpack.manifest as com.tungsten.fclcore.mod.modrinth.ModrinthManifest, INSTANCE)
+            val index = modpack.manifest as com.tungsten.fclcore.mod.modrinth.ModrinthManifest
+            val instanceDir = profile.repository.getRunDirectory(INSTANCE)
+            object : com.tungsten.fclcore.mod.modrinth.ModrinthInstallTask(profile.getDependency(), mrpack, modpack,
+                index, INSTANCE) {
+                override fun execute() {
+                    val candidate = ScPack.resourceDelta(index, instanceDir)
+                    try {
+                        // FCL removes stale files here. Its completion task then downloads any
+                        // missing paths, including full archives on fallback.
+                        super.execute()
+                        candidate?.let { (tmp, dest) ->
+                            siCancelado()
+                            if (!dest.exists()) tmp.renameTo(dest)
+                        }
+                    } finally {
+                        candidate?.first?.delete()
+                    }
+                }
+            }
         } else {
             ModpackHelper.getInstallTask(profile, mrpack, INSTANCE, modpack)
         }
@@ -680,7 +742,6 @@ object ScPack {
                 tmp.delete()
                 throw ScError("Descarga dañada", "${dest.name} llegó dañado. Vuelve a intentarlo.")
             }
-            dest.delete()
             if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "No se pudo guardar ${dest.name}.")
         }
         verifyOverrides(mrpack, root)
@@ -720,7 +781,6 @@ object ScPack {
                     tmp.delete()
                     throw ScError("Modpack dañado", "${dest.name} está dañado en el modpack. Vuelve a intentarlo.")
                 }
-                dest.delete()
                 if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "No se pudo guardar ${dest.name}.")
             }
         }

@@ -149,17 +149,53 @@
   $('selPerfil').onchange = () => {
     const v = $('selPerfil').value
     SC.ajuste('perfil', v)
-    setTimeout(pintarCuenta, 150)
+    pintarCuenta()
+    if (v !== (estado.perfilAuto ? 'auto' : estado.perfil)) return
     dialogo(v === 'auto' ? 'Automático' : v === 'pro' ? 'PRO' : v === 'lite' ? 'SuperLite' : 'Lite',
       (v === 'auto' ? 'La app elige según la memoria, el procesador y la gráfica de tu móvil. '
         : v === 'pro' ? 'Para móviles potentes. Incluye más mods y animaciones y tarda más en cargar. '
         : v === 'lite' ? 'Para móviles básicos. Conservas los objetos y menús. Los Pokémon con skins especiales se ven con su aspecto normal. '
         : 'Para móviles de gama media. Incluye las skins especiales con texturas más ligeras. ') +
-      'El cambio se aplica al pulsar JUGAR. Conservas tus ajustes y controles.', '', 'Entendido', null)
+      'Conservas tus ajustes y controles. Si cambias de pack, puede que tengas que descargar archivos al pulsar JUGAR. Te recomendamos usar wifi.', '', 'Entendido', null)
   }
+
+  let perfilExtras = ''
+  function pintarExtras() {
+    const actual = leerEstado()
+    if (actual.perfil !== perfilExtras || !actual.extras) {
+      $('velo').hidden = true
+      pintarCuenta()
+      return
+    }
+    const extras = actual.extras
+    for (const input of $('extras').querySelectorAll('input')) {
+      const v = extras[input.dataset.extra]
+      input.checked = v === true || v === 'base' || v === 'on'
+      input.disabled = v === 'base'
+      if (input.nextElementSibling) input.nextElementSibling.textContent = input.disabled ? 'Incluido' : ''
+    }
+    $('btnMicro').hidden = extras.mic || extras.voicechat === 'off'
+  }
+  $('btnExtras').onclick = () => {
+    perfilExtras = leerEstado().perfil
+    dialogo('Extras', 'Al jugar se descargan solo los extras que actives. Los que ya vienen incluidos se quedan en tu pack.', '', 'Listo', null)
+    $('dialogo').classList.add('conExtras')
+    $('extras').hidden = false
+    pintarExtras()
+  }
+  $('extras').onchange = (event) => {
+    const input = event.target
+    if (!input.dataset.extra || input.disabled) return
+    SC.ajuste('extras', perfilExtras + '/' + input.dataset.extra + '/' + (input.checked ? '1' : '0'))
+    pintarExtras()
+  }
+  $('btnMicro').onclick = () => SC.ajuste('extras', perfilExtras + '/mic/1')
+  window.addEventListener('focus', () => { if (!$('velo').hidden && !$('extras').hidden) pintarExtras() })
 
   // ---- Dialog ----
   function dialogo(titulo, texto, no, si, alSi, alNo) {
+    $('dialogo').classList.remove('conExtras')
+    $('extras').hidden = true
     $('dlgTitulo').textContent = titulo; $('dlgTexto').textContent = texto
     $('dlgNo').textContent = no; $('dlgSi').textContent = si
     $('dlgNo').hidden = !no

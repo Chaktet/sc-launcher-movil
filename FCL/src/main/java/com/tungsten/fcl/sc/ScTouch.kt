@@ -15,12 +15,15 @@ object ScTouch {
         "n" to 49, "m" to 50, "caps.lock" to 58
     )
 
-    internal fun write(c: Context, dir: File, installed: Set<String>) {
-        // The game has its own process. Only exchange labels and numeric bindings.
+    internal fun write(c: Context, controls: String?) {
         val file = File(c.filesDir, "sc-touch.json")
         file.delete()
-        if (installed.isEmpty()) return
-        runCatching {
+        if (controls != null) runCatching { file.writeText(controls) }
+    }
+
+    internal fun bindings(dir: File, installed: Set<String>): String? {
+        if (installed.isEmpty()) return null
+        return runCatching {
             val options = File(dir, "options.txt")
             val data = JSONObject()
             fun key(mod: String, label: String, option: String, default: String) {
@@ -34,8 +37,8 @@ object ScTouch {
             key("emotecraft", "Emotes", "key_key.emotecraft.fastchoose", "b")
             key("xaerominimap", "Mini", "key_gui.xaero_minimap_settings", "y")
             key("xaeroworldmap", "Mapa", "key_gui.xaero_open_map", "n")
-            file.writeText(data.toString())
-        }
+            data.toString()
+        }.getOrNull()
     }
 
     private val standard by lazy {
@@ -77,6 +80,8 @@ object ScTouch {
                 button.baseInfo.setXPosition(8 + 140 * buttons.size)
                 buttons.add(button)
             }
+            if (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                android.util.Log.i("SC-controls", "Loaded " + buttons.size + " extra shortcuts")
             buttons
         }.getOrDefault(emptyList())
     }

@@ -47,11 +47,14 @@ object ScAuto {
         if (causa == "mods" || causa == "mixin") e.putBoolean(K_REPARAR, true)
         if (causa == "graficos" || causa == "nativo") e.putBoolean(K_RENDER, true)
         e.putInt(K_SEGUIDOS, p(c).getInt(K_SEGUIDOS, 0) + 1).commit()
-        ScExtras.recover(c, cierresSeguidos(c))
+        ScExtras.finished(c, causa)
     }
 
     @JvmStatic
-    fun cierreNormal(c: Context) { p(c).edit().putInt(K_SEGUIDOS, 0).commit() }
+    fun cierreNormal(c: Context) {
+        p(c).edit().putInt(K_SEGUIDOS, 0).commit()
+        ScExtras.finished(c, null)
+    }
 
     fun cierresSeguidos(c: Context) = p(c).getInt(K_SEGUIDOS, 0)
 
@@ -75,8 +78,14 @@ object ScAuto {
         if (pr.contains("auto_v2_previous")) return
         val installed = ScPack.installedVersion(c) != null
         val selected = pr.getBoolean(K_ELEGIDO, false)
-        val edit = pr.edit().putString("auto_v2_previous", if (installed || selected) ScPack.profile(c) else "new")
-            .putBoolean(K_ELEGIDO, false)
+        val requested = ScPack.profile(c)
+        val effective = if (installed) ScPack.installedProfile(c) else null
+        val edit = pr.edit().putString("auto_v2_previous", requested)
+            .putString("auto_v2_installed", effective).putBoolean("auto_v2_manual", selected)
+            .putBoolean(K_ELEGIDO, false).remove(K_SIN_MEMORIA)
+        // Legacy automatic fallbacks were queued before the next download. A pending
+        // manual choice is intentional and must survive the migration instead.
+        if (effective != null && !selected && requested != effective) ScPack.setProfile(c, effective)
         if (installed || selected) edit.putBoolean(K_TIER, true).putBoolean(K_GAMA_HECHA, true)
         edit.apply()
     }
@@ -159,11 +168,11 @@ object ScAuto {
             pr.edit().remove(K_LENTO).remove(K_BUENO).putInt(K_NIVEL, 0).apply()
             return
         }
+        ScAdaptiveOptions.observe(c, opciones)
         if (!pr.getBoolean(K_GAMA_HECHA, false)) {
             val inicial = when (gama(c)) { "baja" -> 3; "media" -> 1; else -> 0 }
             pr.edit().putBoolean(K_GAMA_HECHA, true).apply()
-            if (inicial > nivel(c)) {
-                aplicarNivel(c, opciones, inicial)
+            if (inicial > nivel(c) && aplicarNivel(c, opciones, inicial)) {
                 ponerNota(c, "Hemos ajustado los gráficos a tu móvil para que el juego vaya fluido. Puedes cambiarlos en las opciones del juego.")
                 return
             }
@@ -175,7 +184,7 @@ object ScAuto {
             pr.edit().putInt(K_BUENAS, 0).apply()
             val n = nivel(c)
             if (n >= NIVEL_MAX) return
-            aplicarNivel(c, opciones, n + 1)
+            if (!aplicarNivel(c, opciones, n + 1, 1)) return
             val reason = when (lento) {
                 "calor" -> "El móvil se calentó"
                 "memory" -> "Faltó memoria"
@@ -194,13 +203,17 @@ object ScAuto {
     private fun nivel(c: Context) = p(c).getInt(K_NIVEL, 0).coerceIn(0, NIVEL_MAX)
     fun nivelActual(c: Context) = nivel(c)
 
-    private fun aplicarNivel(c: Context, opciones: File, n: Int) {
-        ScAdaptiveOptions.apply(c, opciones, n)
-        p(c).edit().putInt(K_NIVEL, n).apply()
+    private fun aplicarNivel(c: Context, opciones: File, n: Int, direction: Int = 0): Boolean {
+        val applied = ScAdaptiveOptions.apply(c, opciones, n, direction) ?: return false
+        p(c).edit().putInt(K_NIVEL, applied).apply()
+        return true
     }
 
     private fun subirNivel(c: Context, opciones: File) {
-        aplicarNivel(c, opciones, (nivel(c) - 1).coerceAtLeast(0))
+        if (!aplicarNivel(c, opciones, (nivel(c) - 1).coerceAtLeast(0), -1)) {
+            p(c).edit().putInt(K_NIVEL, 0).apply()
+            return
+        }
         ponerNota(c, "El juego va fluido. Recuperamos tus ajustes poco a poco.")
     }
 

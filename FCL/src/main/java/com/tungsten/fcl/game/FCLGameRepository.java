@@ -78,6 +78,14 @@ import java.util.logging.Level;
 import java.util.stream.Stream;
 
 public class FCLGameRepository extends DefaultGameRepository {
+    // FCL's game builder and Modrinth task both remove a version on failure. SC installs
+    // over the player's instance, which must stay intact on cancellation and retry.
+    @Override
+    public boolean removeVersionFromDisk(String id) {
+        if (com.tungsten.fcl.sc.ScPack.protectsInstall(this, id)) return false;
+        return super.removeVersionFromDisk(id);
+    }
+
     private final Profile profile;
 
     // local version settings
@@ -419,7 +427,8 @@ public class FCLGameRepository extends DefaultGameRepository {
             vs.setUsesGlobal(true);
     }
 
-    public LaunchOptions getLaunchOptions(String version, JavaVersion javaVersion, File gameDir, double scaleFactor, double cursorOffset) {
+    public LaunchOptions getLaunchOptions(String version, JavaVersion javaVersion, File gameDir, double scaleFactor,
+                                          double cursorOffset, com.tungsten.fcl.sc.ScExtras.Selection request) {
         VersionSetting vs = getVersionSetting(version);
         int maxMemory = (int) (getAllocatedMemory(
                 vs.getMaxMemory() * 1024L * 1024L,
@@ -437,7 +446,7 @@ public class FCLGameRepository extends DefaultGameRepository {
                 .setProfileName(FCLApp.getAppContext().getString(R.string.app_name))
                 .setGameArguments(StringUtils.tokenize(vs.getMinecraftArgs()))
                 .setJavaArguments(com.tungsten.fcl.sc.ScExtras.arguments(FCLApp.getAppContext(), version,
-                        StringUtils.tokenize(vs.getJavaArgs())))
+                        getRunDirectory(version), StringUtils.tokenize(vs.getJavaArgs()), request))
                 .setMaxMemory(maxMemory)
                 // Xms=Xmx 会让 G1 按峰值全量提交物理内存且不收缩堆，白占内存易触发系统杀进程与温控，故 Xms 取小值让堆按需增长
                 .setMinMemory(Math.min(512, maxMemory))

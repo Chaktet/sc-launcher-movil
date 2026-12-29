@@ -405,8 +405,8 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     /** SC: launches the selected version the same way FCL's start button does. */
-    fun scLaunch() {
-        launchVersion(Profiles.getSelectedVersion())
+    fun scLaunch(request: com.tungsten.fcl.sc.ScExtras.Selection) {
+        launchVersion(Profiles.getSelectedVersion(), request)
     }
 
     /** SC: true while FCL's own home page is the current page (or before FCL's UI is ready). */
@@ -776,7 +776,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
      * 启动指定版本（null 表示当前选中版本，与启动按钮一致）；
      * 控制器未初始化时提示并晃动启动按钮
      */
-    private fun launchVersion(versionId: String?) {
+    private fun launchVersion(versionId: String?, request: com.tungsten.fcl.sc.ScExtras.Selection? = null) {
         if (!Controllers.isInitialized()) {
             binding.title.setTextWithAnim(getString(R.string.message_loading_controllers))
             AnimUtil.playTranslationX(binding.start, 700, 0f, 50f, -50f, 50f, -50f, 0f)
@@ -792,7 +792,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
             }.getOrNull() ?: DriverPlugin.driverList[0]
             refreshScreenSize()
             DisplayUtil.refreshDisplayMetrics(this)
-            checkVulkanThenLaunch(selectedProfile, versionId)
+            checkVulkanThenLaunch(selectedProfile, versionId, request)
         }
     }
 
@@ -800,7 +800,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
      * 启动前校验 26.2+（带 Vulkan 渲染后端）版本的设备支持情况：
      * 缓存判定支持则直接启动，无缓存时询问是否检测，不支持时按版本警告或阻止
      */
-    private fun checkVulkanThenLaunch(profile: Profile, versionId: String?) {
+    private fun checkVulkanThenLaunch(profile: Profile, versionId: String?, request: com.tungsten.fcl.sc.ScExtras.Selection?) {
         lifecycleScope.launch {
             val launchId = versionId ?: Profiles.getSelectedVersion()
             val gameVersion = withContext(Dispatchers.IO) {
@@ -809,7 +809,9 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
                 }
             }
             if (gameVersion == null || !VulkanCheckManager.hasVulkanBackend(gameVersion)) {
-                doLaunchVersion(profile, versionId)
+                // SC uses Minecraft 1.21.1. Advanced launches never inherit a pending request.
+                if (request != null) Versions.launch(this@MainActivity, profile, versionId) { it.setScRequest(request) }
+                else doLaunchVersion(profile, versionId)
                 return@launch
             }
             val versionSetting = profile.getVersionSetting(launchId)

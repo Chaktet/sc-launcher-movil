@@ -62,7 +62,7 @@ object ScArranque {
     private var gama = "x"
     private val main = Handler(Looper.getMainLooper())
     private val RE_MODS = Regex("Loading (\\d+) mods")
-    private val RE_PANTALLAS = Regex("\\[SC Menus] screens .*checked in ([0-9.]+) s")
+    private val RE_PANTALLAS = Regex("""\[SC Menus] screens .*?(?:checked|installed \([^\r\n]*) in ([0-9]+(?:\.[0-9]+)?) s""")
     private const val PREFS = "sc_arranque"
     // a slow start's SC-47, kept until it is sent: the game can close before the menu or the 10-min fallback
     private const val K_PENDIENTE = "sc47_pendiente"

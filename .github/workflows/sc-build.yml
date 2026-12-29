@@ -15,9 +15,9 @@ on:
   workflow_dispatch:
     inputs:
       prueba:
-        description: "Emulator test: rapida or completa"
+        description: "Emulator test: rapida, completa (PRO), or extras (SuperLite)"
         type: choice
-        options: [rapida, completa]
+        options: [rapida, completa, extras]
         default: rapida
       pack_prueba:
         description: "Optional: URL of a not yet published mobile sc-pack.json the emulator installs instead of the live one"
@@ -190,7 +190,7 @@ jobs:
 
       - name: Install and launch in the emulator
         # the quick test's checks take ~27 min; the emulator can then hang on shutdown, so cap it close to that
-        timeout-minutes: ${{ env.SC_PRUEBA == 'completa' && 110 || 45 }}
+        timeout-minutes: ${{ env.SC_PRUEBA != 'rapida' && 125 || 45 }}
         continue-on-error: true
         uses: reactivecircus/android-emulator-runner@v2
         with:

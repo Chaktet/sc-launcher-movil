@@ -124,6 +124,11 @@ public final class LauncherHelper {
     private final String selectedVersion;
     private final VersionSetting setting;
     private final TaskDialog launchingStepsPane;
+    private com.tungsten.fcl.sc.ScExtras.Selection scRequest;
+
+    public void setScRequest(com.tungsten.fcl.sc.ScExtras.Selection request) {
+        scRequest = request;
+    }
     private double scaleFactor;
     private double cursorOffset;
 
@@ -237,7 +242,7 @@ public final class LauncherHelper {
                             }
                             // 强制分辨率已迁移到游戏内菜单（MenuSetting），启动前同步进静态配置
                             FCLBridge.initForceResolution(menuSetting);
-                            LaunchOptions launchOptions = repository.getLaunchOptions(selectedVersion, javaVersionRef.get(), profile.getGameDir(), scaleFactor, cursorOffset);
+                            LaunchOptions launchOptions = repository.getLaunchOptions(selectedVersion, javaVersionRef.get(), profile.getGameDir(), scaleFactor, cursorOffset, scRequest);
                             FCLGameLauncher launcher = new FCLGameLauncher(
                                     context,
                                     repository,
@@ -302,6 +307,7 @@ public final class LauncherHelper {
                             bundle.putString("TERRACOTTA_PLAYER", account.getUsername());
                             intent.putExtras(bundle);
                             LOG.log(Level.INFO, "Start JVMActivity!");
+                            com.tungsten.fcl.sc.ScExtras.confirm(context, scRequest);
                             context.startActivity(intent);
                             if (MainActivity.getInstance().shouldPlayVideo()) {
                                 MainActivity.getInstance().setMediaPlayer(null);

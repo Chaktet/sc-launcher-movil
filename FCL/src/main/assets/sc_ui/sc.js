@@ -175,6 +175,7 @@
       if (input.nextElementSibling) input.nextElementSibling.textContent = input.disabled ? 'Incluido' : ''
     }
     $('btnMicro').hidden = extras.mic || extras.voicechat === 'off'
+    $('btnMicro').textContent = extras.micSettings ? 'Activar el micrófono en Ajustes de Android' : 'Permitir el uso del micrófono'
   }
   $('btnExtras').onclick = () => {
     perfilExtras = leerEstado().perfil

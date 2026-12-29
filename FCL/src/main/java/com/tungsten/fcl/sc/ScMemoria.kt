@@ -99,13 +99,13 @@ object ScMemoria {
             }
         }
         if (!oom) return ""
+        ScAuto.memoryPressure(c)
         val vs = runCatching { Profiles.getSelectedProfile().repository.getVersionSetting(ScPack.INSTANCE) }.getOrNull()
         val texto = when {
             vs != null && !vs.isAutoMemory ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +
                     "Activa «Memoria automática» en Ajustes o sube la memoria."
             ScPack.installedProfile(c) != ScPack.PROFILE_LITE -> {
-                ScAuto.memoryPressure(c)
                 "Faltó memoria para cargar las texturas. Cierra otras aplicaciones antes de jugar. " +
                     "Puedes elegir un modpack más ligero en Ajustes."
             }

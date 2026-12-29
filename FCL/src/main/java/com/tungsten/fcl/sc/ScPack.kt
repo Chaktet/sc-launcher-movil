@@ -75,6 +75,10 @@ object ScPack {
     @Volatile private var tareaActual: TaskExecutor? = null
     @Volatile private var conexionActual: HttpURLConnection? = null
 
+    @Volatile private var protectedRepo: com.tungsten.fcl.game.FCLGameRepository? = null
+    @JvmStatic fun protectsInstall(repo: com.tungsten.fcl.game.FCLGameRepository, id: String?) =
+        id == INSTANCE && protectedRepo === repo
+
     fun changingSettingsLocked() = running.get() && !enFondo
 
     fun cancelar() {
@@ -173,10 +177,14 @@ object ScPack {
             try {
                 prepare(activity, forceRepair)
                 val noLaunch = debugPrefs(activity)?.getBoolean("debug_no_launch", false) == true
+                val request = if (forceRepair || noLaunch) null else
+                    ScExtras.prepare(activity, Profiles.getSelectedProfile().repository.getRunDirectory(INSTANCE),
+                        ::siCancelado, { conexionActual = it })
+                siCancelado()
                 Schedulers.androidUIThread().execute {
                     ScUi.js("scApp.listo()")
                     if (forceRepair) ScUi.js("scApp.dialogo('Reparar archivos', 'Todos los archivos están bien.', '', 'Entendido', '')")
-                    else if (!noLaunch) activity.scLaunch()
+                    else if (request != null && !activity.isFinishing && !activity.isDestroyed) activity.scLaunch(request)
                 }
             } catch (e: ScError) {
                 if (e.titulo == "Cancelado" || cancelado) { ScUi.js("scApp.cancelado()"); return@execute }
@@ -204,11 +212,6 @@ object ScPack {
         val profile = Profiles.getSelectedProfile()
         val repo = profile.repository
         if (!repo.isLoaded) repo.refreshVersions()
-        // Up to 0.1.4 every pack update left a full copy of the instance in .minecraft/backup (FCL's update task):
-        // free that space, on its own thread so JUGAR does not wait for thousands of deletions
-        File(repo.baseDirectory, "backup").listFiles { f -> f.isDirectory && f.name.startsWith("$INSTANCE-") }
-            ?.takeIf { it.isNotEmpty() }
-            ?.let { viejas -> Thread({ viejas.forEach { it.deleteRecursively() } }, "SC backups").apply { isDaemon = true }.start() }
         ui("Comprobando el modpack…", -1)
 
         ScAuto.perfilInicial(activity) // first install: the profile this phone can carry (only if never chosen)
@@ -231,61 +234,83 @@ object ScPack {
         if (!hasInstance || installed != manifest.version || installedProfile(activity) != perfil) {
             val mrpack = download(manifest)
             val runDir = repo.getRunDirectory(INSTANCE)
-            val playerOptions = if (hasInstance) readOptions(File(runDir, "options.txt")) else null
-            // From here the instance is half one pack, half the other until this finishes: forget what was installed,
-            // so a failure (or going back to the old profile) installs again instead of launching a mix
-            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).commit()
-            // A first install cut short (app closed while it downloaded) leaves the instance without modpack.cfg, and
-            // FCL's update needs it («No se pudo preparar el juego · …/modpack.cfg», seen 27-10): install it from
-            // scratch over the folder instead, with a clean mods/ so nothing of the half install stays
             val update = hasInstance && repo.getModpackConfiguration(INSTANCE).isFile
-            if (hasInstance && !update) {
-                preserveMods(runDir)
-                // FCL refuses to install over a version that has no modpack.cfg («Version … already exists», CI 27-10):
-                // its version file goes too, so it installs as new; options.txt and the rest of the folder stay
-                repo.getVersionJson(INSTANCE).delete()
-                repo.refreshVersions()
-            }
-            var actualizar = update
-            var intento = 1
-            while (true) {
-                try {
-                    install(profile, mrpack, update = actualizar)
-                    break
-                } catch (e: ScError) {
-                    if (cancelado || e.titulo == "Cancelado" || intento >= INTENTOS_INSTALAR) throw e
-                    intento++
-                    if (actualizar) {
-                        // An update that fails (NoSuchFileException seen on phones and in CI, 28-10) is not left broken:
-                        // the pack is installed again from scratch over the folder, the way a first install does
-                        Logging.LOG.log(Level.WARNING, "SC pack: update failed, installing from scratch")
-                        ui("Reinstalando el modpack desde cero…", -1)
-                        preserveMods(runDir)
-                    } else {
-                        // A download cut mid-install (SC-40 ModpackCompletionException, 0.1.20, 28-10: one player retried
-                        // six times by hand) is retried by itself after a pause; the mods already downloaded stay in
-                        // mods/ and are skipped, verifyFiles below checks them all afterwards
-                        Logging.LOG.log(Level.WARNING, "SC pack: install failed, automatic retry $intento of $INTENTOS_INSTALAR")
-                        val hasta = System.currentTimeMillis() + 5000L * intento
-                        while (System.currentTimeMillis() < hasta) {
-                            siCancelado()
-                            ui("La conexión se cortó: reintentando sola ($intento de $INTENTOS_INSTALAR)…", -1)
-                            Thread.sleep(500)
-                        }
-                    }
-                    repo.getModpackConfiguration(INSTANCE).delete()
+            val options = ScInstallBackup(activity, runDir)
+            val prior = options.capture(installed != null)
+            val playerOptions = prior?.let { readOptions(it) }
+            // Finish optional I/O while the previous installation is still fully valid.
+            val candidate = if (update) {
+                val modpack = ModpackHelper.readModpackManifest(mrpack.toPath(), StandardCharsets.UTF_8)
+                resourceDelta(modpack.manifest as com.tungsten.fclcore.mod.modrinth.ModrinthManifest, runDir)
+            } else null
+            var complete = false
+            try {
+                siCancelado()
+                protectedRepo = repo
+                // From here the instance is half one pack, half the other until this finishes: forget what was installed,
+                // so a failure (or going back to the old profile) installs again instead of launching a mix
+                check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).commit())
+                // A first install cut short (app closed while it downloaded) leaves the instance without modpack.cfg, and
+                // FCL's update needs it («No se pudo preparar el juego · …/modpack.cfg», seen 27-10): install it from
+                // scratch over the folder instead, with a clean mods/ so nothing of the half install stays
+                if (hasInstance && !update) {
+                    preserveMods(runDir)
+                    // FCL refuses to install over a version that has no modpack.cfg («Version … already exists», CI 27-10):
+                    // its version file goes too, so it installs as new; options.txt and the rest of the folder stay
                     repo.getVersionJson(INSTANCE).delete()
                     repo.refreshVersions()
-                    actualizar = false
                 }
+                var actualizar = update
+                var intento = 1
+                while (true) {
+                    try {
+                        install(profile, mrpack, actualizar, candidate)
+                        break
+                    } catch (e: ScError) {
+                        if (cancelado || e.titulo == "Cancelado" || intento >= INTENTOS_INSTALAR) throw e
+                        intento++
+                        if (actualizar) {
+                            // An update that fails (NoSuchFileException seen on phones and in CI, 28-10) is not left broken:
+                            // the pack is installed again from scratch over the folder, the way a first install does
+                            Logging.LOG.log(Level.WARNING, "SC pack: update failed, installing from scratch")
+                            ui("Reinstalando el modpack desde cero…", -1)
+                            preserveMods(runDir)
+                        } else {
+                            // A download cut mid-install (SC-40 ModpackCompletionException, 0.1.20, 28-10: one player retried
+                            // six times by hand) is retried by itself after a pause; the mods already downloaded stay in
+                            // mods/ and are skipped, verifyFiles below checks them all afterwards
+                            Logging.LOG.log(Level.WARNING, "SC pack: install failed, automatic retry $intento of $INTENTOS_INSTALAR")
+                            val hasta = System.currentTimeMillis() + 5000L * intento
+                            while (System.currentTimeMillis() < hasta) {
+                                siCancelado()
+                                ui("La conexión se cortó: reintentando sola ($intento de $INTENTOS_INSTALAR)…", -1)
+                                Thread.sleep(500)
+                            }
+                        }
+                        repo.getModpackConfiguration(INSTANCE).delete()
+                        repo.getVersionJson(INSTANCE).delete()
+                        repo.refreshVersions()
+                        actualizar = false
+                    }
+                }
+                verifyFiles(mrpack, runDir)
+                pantallasRevisionCompleta(runDir)
+                playerOptions?.let { mergeOptions(File(runDir, "options.txt"), it, packOptions(mrpack)) }
+                guardarOpcionesDelPack(activity, mrpack)
+                if (!hasInstance && prior == null) ScAuto.ajustesIniciales(activity, File(runDir, "options.txt"))
+                siCancelado()
+                check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+                    .putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil).commit())
+                complete = true
+                options.finish()
+                File(FCLPath.CACHE_DIR).listFiles { f -> f.name.matches(Regex("sc-pack-[a-zA-Z0-9._+-]+\\.mrpack")) }
+                    ?.forEach { if (it != mrpack) it.delete() }
+            } finally {
+                protectedRepo = null
+                candidate?.first?.delete()
+                if (!complete) options.restore()
             }
-            verifyFiles(mrpack, runDir)
-            pantallasRevisionCompleta(runDir)
-            playerOptions?.let { mergeOptions(File(runDir, "options.txt"), it, packOptions(mrpack)) }
-            guardarOpcionesDelPack(activity, mrpack)
-            if (!hasInstance) ScAuto.ajustesIniciales(activity, File(runDir, "options.txt"))
-            activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil).apply()
-            File(FCLPath.CACHE_DIR).listFiles { f -> f.name.startsWith("sc-pack-") }?.forEach { if (it != mrpack) it.delete() }
         } else if (forceRepair) {
             verifyFiles(download(manifest), repo.getRunDirectory(INSTANCE))
             pantallasRevisionCompleta(repo.getRunDirectory(INSTANCE))
@@ -313,7 +338,6 @@ object ScPack {
         reponerPacks(activity, opciones)
         teclaDelMapa(opciones)
         ScAuto.antesDeJugar(activity, opciones)
-        ScExtras.prepare(activity, runDir, ::siCancelado, { conexionActual = it })
         selectAndConfigure(serverFor(activity))
     }
 
@@ -544,7 +568,8 @@ object ScPack {
     }
 
     /** Installs or updates the instance with FCL's own modpack tasks and waits for them, reporting progress. */
-    private fun install(profile: com.tungsten.fcl.setting.Profile, mrpack: File, update: Boolean) {
+    private fun install(profile: com.tungsten.fcl.setting.Profile, mrpack: File, update: Boolean,
+                        candidate: Pair<File, File>?) {
         val modpack = ModpackHelper.readModpackManifest(mrpack.toPath(), StandardCharsets.UTF_8)
         val task: Task<*> = if (update) {
             // Not FCL's update task: it first copies the whole instance (~400 MB, 10,000+ files) to .minecraft/backup
@@ -552,22 +577,13 @@ object ScPack {
             // update filled the phone a bit more. The Modrinth install task updates by itself: with the old
             // modpack.cfg it removes the files the new pack dropped and keeps the rest.
             val index = modpack.manifest as com.tungsten.fclcore.mod.modrinth.ModrinthManifest
-            val instanceDir = profile.repository.getRunDirectory(INSTANCE)
             object : com.tungsten.fclcore.mod.modrinth.ModrinthInstallTask(profile.getDependency(), mrpack, modpack,
                 index, INSTANCE) {
                 override fun execute() {
-                    val candidate = ScPack.resourceDelta(index, instanceDir)
-                    try {
-                        // FCL removes stale files here. Its completion task then downloads any
-                        // missing paths, including full archives on fallback.
-                        super.execute()
-                        candidate?.let { (tmp, dest) ->
-                            siCancelado()
-                            if (!dest.exists()) tmp.renameTo(dest)
-                        }
-                    } finally {
-                        candidate?.first?.delete()
-                    }
+                    super.execute()
+                    // FCL removed stale entries. Its completion task will obtain any missing
+                    // files if an atomic swap here fails.
+                    candidate?.let { (tmp, dest) -> if (!dest.exists()) tmp.renameTo(dest) }
                 }
             }
         } else {
@@ -661,13 +677,16 @@ object ScPack {
         }
         FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).registerWeak(speedHandler)
         try {
-            tareaActual = executor
             siCancelado()
             executor.start()
+            // cancel() rejects executors that have not started. Publish only when it is safe,
+            // and close the gap if a cancellation arrived during start().
+            tareaActual = executor
+            if (cancelado) executor.cancel()
             latch.await()
-            tareaActual = null
             siCancelado()
         } finally {
+            tareaActual = null
             // also on Cancelar: a handler left registered keeps reading 0 B/s and sent a late SC-41
             FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).unregister(speedHandler)
         }

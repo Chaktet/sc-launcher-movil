@@ -3,6 +3,9 @@ package com.tungsten.fcl.sc
 import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
 import android.content.pm.PackageManager
 import com.google.gson.JsonParser
 import org.json.JSONObject
@@ -33,9 +36,12 @@ object ScExtras {
     private fun enabled(c: Context, p: String, id: String) = prefs(c).getBoolean("${p}_$id", false)
     private fun mic(c: Context) = c.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
-    fun state(c: Context): JSONObject {
+    private fun needsSettings(c: Activity) = !mic(c) && prefs(c).getBoolean("micAsked", false) &&
+        !c.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
+
+    fun state(c: Activity): JSONObject {
         val p = ScPack.profile(c)
-        val settings = JSONObject().put("mic", mic(c)).put("touch", prefs(c).getBoolean("touch", false))
+        val settings = JSONObject().put("micSettings", needsSettings(c)).put("mic", mic(c)).put("touch", prefs(c).getBoolean("touch", false))
         for (e in catalogue) settings.put(e.id,
             if (bundled(p, e.id)) "base" else if (enabled(c, p, e.id)) "on" else "off")
         return settings
@@ -48,7 +54,17 @@ object ScExtras {
         val on = raw == "1"
         when (id) {
             "mic" -> if (on && !mic(activity)) activity.runOnUiThread {
-                if (!activity.isFinishing) activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7143)
+                if (activity.isFinishing || activity.isDestroyed) return@runOnUiThread
+                if (needsSettings(activity)) {
+                    val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", activity.packageName, null))
+                    runCatching { activity.startActivity(intent) }.onFailure {
+                        ScAuto.ponerNota(activity, "Activa el micrófono desde los permisos de la aplicación en Android.")
+                    }
+                } else {
+                    prefs(activity).edit().putBoolean("micAsked", true).apply()
+                    activity.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7143)
+                }
             }
             "touch" -> prefs(activity).edit().putBoolean("touch", on).apply()
             else -> if (catalogue.any { it.id == id } && !bundled(profile, id))
@@ -121,62 +137,100 @@ object ScExtras {
         return ids
     }
 
-    private data class Selection(val profile: String, val paths: List<File>)
-    @Volatile private var selected: Selection? = null
+    /** A one-shot request travels with one LauncherHelper, never with a global list of launch arguments. */
+    class Selection internal constructor(
+        internal val directory: File, internal val profile: String, internal val version: String,
+        internal val requested: Set<String>, internal val touch: Boolean, internal val installed: Set<String>,
+        internal val files: Map<String, File>, internal val key: String
+    ) {
+        internal var injected = false
+        internal var controls: String? = null
+    }
+
+    private fun requested(c: Context, profile: String) = catalogue
+        .filter { !bundled(profile, it.id) && enabled(c, profile, it.id) }.map { it.id }.toSet()
+
+    // Android's launcher and game live in separate processes. Only exchange launch identifiers
+    // through private files. Preferences are read and changed in the launcher process.
+    private fun active(c: Context) = File(c.filesDir, "sc-extras-active")
+    private fun failed(c: Context) = File(c.filesDir, "sc-extras-failed")
 
     internal fun prepare(c: Context, dir: File, cancelled: () -> Unit,
-                         connection: (HttpURLConnection?) -> Unit) {
-        selected = null
+                         connection: (HttpURLConnection?) -> Unit): Selection {
         val p = ScPack.installedProfile(c)
-        val candidates = catalogue.filter { !bundled(p, it.id) && enabled(c, p, it.id) }
+        val version = ScPack.installedVersion(c) ?: throw ScError("Instalación incompleta", "Pulsa Jugar para reintentar.")
+        val requested = requested(c, p)
+        val candidates = catalogue.filter { it.id in requested }
         val touch = prefs(c).getBoolean("touch", false)
         val ids: MutableSet<String>? = if (candidates.isEmpty() && !touch) mutableSetOf() else
             runCatching { installed(dir).toMutableSet() }.getOrNull()
-        val mods = mutableListOf<File>()
-        val used = mutableSetOf<String>()
+        val mods = mutableMapOf<String, File>()
         if (ids == null && candidates.isNotEmpty())
             ScAuto.ponerNota(c, "No se pudieron comprobar los mods. Repara los archivos para volver a usar los extras.")
         if (ids != null) for (extra in candidates) {
             cancelled()
             if (extra.id in ids) continue
             try {
-                mods.add(jar(c, extra, cancelled, connection))
-                ids.add(extra.id)
-                used.add(extra.id)
+                mods[extra.id] = jar(c, extra, cancelled, connection)
             } catch (e: Exception) {
                 cancelled()
                 ScAuto.ponerNota(c, "No se pudo cargar un extra. Puedes reintentarlo en Ajustes.")
             }
         }
         cancelled()
-        prefs(c).edit().putString("activeProfile", p).putStringSet("active", used).commit()
-        ScTouch.write(c, dir, if (touch) ids.orEmpty() else emptySet())
-        selected = Selection(p, mods)
+        val directory = dir.canonicalFile
+        val key = if (mods.isEmpty()) "" else "$directory|$version|$p|" + mods.keys.sorted().joinToString(",")
+        if (key.isNotEmpty() && failed(c).takeIf { it.isFile }?.readText() == "2:$key") {
+            mods.clear()
+            ScAuto.ponerNota(c, "Dos arranques fallaron al cargar mods. Esta vez iniciaremos sin los extras que añadiste.")
+        }
+        return Selection(directory, p, version, requested, touch, ids.orEmpty(), mods, key)
     }
 
-    /** Hook only the launch options in memory, never a saved -Dfabric.addMods argument. */
-    @JvmStatic fun arguments(c: Context, version: String, args: List<String>): List<String> {
-        if (version != ScPack.INSTANCE) return args
+    @JvmStatic fun arguments(c: Context, version: String, dir: File, args: List<String>, request: Selection?): List<String> {
+        if (request == null || version != ScPack.INSTANCE || dir.canonicalFile != request.directory ||
+            request.profile != ScPack.installedProfile(c) || request.version != ScPack.installedVersion(c) ||
+            request.requested != requested(c, request.profile) || request.touch != prefs(c).getBoolean("touch", false))
+            return args
         val result = args.toMutableList()
         if (ScAuto.automatico(c) && result.none { it.startsWith("-Dsc.memoria.shared=") })
             result.add("-Dsc.memoria.shared=true")
-        val current = selected ?: return result
-        if (current.paths.isEmpty() || current.profile != ScPack.installedProfile(c) ||
-            result.any { it.startsWith("-Dfabric.addMods=") }) return result
-        result.add("-Dfabric.addMods=" + current.paths.joinToString(File.pathSeparator) { it.absolutePath })
+        if (request.files.isNotEmpty() && result.none { it.startsWith("-Dfabric.addMods=") }) {
+            result.add("-Dfabric.addMods=" + request.files.values.joinToString(File.pathSeparator) { it.absolutePath })
+            request.injected = true
+        }
+        val ids = request.installed + (if (request.injected) request.files.keys else emptySet())
+        if (request.touch) request.controls = ScTouch.bindings(dir, ids)
         return result
     }
 
-    fun recover(c: Context, failures: Int) {
-        if (failures < 2) return
-        val pr = prefs(c)
-        val profile = pr.getString("activeProfile", null) ?: return
-        if (profile != ScPack.installedProfile(c)) return
-        val used = pr.getStringSet("active", emptySet()).orEmpty()
-        if (used.isEmpty()) return
-        val edit = pr.edit().remove("active")
-        for (id in used) edit.remove("${profile}_$id")
-        edit.commit()
-        ScAuto.ponerNota(c, "Tras dos cierres seguidos, desactivamos los extras opcionales. Puedes recuperarlos en Ajustes.")
+    @JvmStatic fun confirm(c: Context, request: Selection?) {
+        // Called immediately before starting JVMActivity. A repair and FCL's advanced launcher
+        // cannot mark optional jars active. A changed launch resets the consecutive failure count.
+        val key = if (request?.injected == true) request.key else ""
+        val file = active(c)
+        file.delete()
+        ScTouch.write(c, request?.controls)
+        runCatching {
+            if (key.isEmpty()) failed(c).delete()
+            else {
+                if (failed(c).takeIf { it.isFile }?.readText() != "1:$key") failed(c).delete()
+                file.writeText(key)
+            }
+        }
+    }
+
+    fun finished(c: Context, cause: String?) {
+        runCatching {
+            val file = active(c)
+            val key = file.takeIf { it.isFile }?.readText().orEmpty()
+            file.delete()
+            if (key.isEmpty() || (cause != "mods" && cause != "mixin")) {
+                failed(c).delete()
+            } else {
+                val count = if (failed(c).takeIf { it.isFile }?.readText() == "1:$key") 2 else 1
+                failed(c).writeText("$count:$key")
+            }
+        }
     }
 }

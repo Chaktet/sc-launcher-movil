@@ -149,7 +149,8 @@ const pasosLentos = (cuando) => {
 const esperaPack = async (version, minutos, nombre) => {
   let visto = false
   for (let s = 0; s < minutos * 60; s += 5) {
-    if ((await packDe()) === version) return true
+    // The version marker precedes key fixes and UI completion. Do not race the next switch.
+    if ((await packDe()) === version && !(await visible('#zonaProgreso'))) return true
     if (!visto && await visible('#zonaProgreso')) { visto = true; await sleep(8000); shot(nombre) }
     if (await visible('#avisoError')) {
       informe.push('     error card: ' + await ev(`document.getElementById('errTitulo').textContent + ' · ' + document.getElementById('errTexto').textContent`))
@@ -162,6 +163,14 @@ const esperaPack = async (version, minutos, nombre) => {
 await ev(`SC.debug('debug_no_launch', '1')`)
 await ev(`document.querySelector('[data-p=jugar]').click()`)
 await sleep(500)
+const play = async () => {
+  await ev(`document.getElementById('btnJugar').click()`)
+  if (await visible('#velo') && await ev(`document.getElementById('dlgTitulo').textContent === 'Poca memoria'`)) {
+    const consent = await ev(`['dlgSi','dlgNo'].find(id => document.getElementById(id).textContent === 'Jugar igual')`)
+    if (!consent) throw new Error('Missing memory warning choice')
+    await ev(`document.getElementById('${consent}').click()`)
+  }
+}
 const elige = async (perfil) => {
   await ev(`document.querySelector('[data-p=ajustes]').click()`)
   await ev(`(() => { const s = document.getElementById('selPerfil'); s.value = '${perfil}'; s.dispatchEvent(new Event('change')) })()`)
@@ -213,7 +222,7 @@ if (PACK_PRUEBA) {
   informe.push(`INFO test modpack ${PACK_PRUEBA} (${real.version})`)
   await ev(`SC.debug('debug_manifest_url', ${JSON.stringify(PACK_PRUEBA)})`)
 }
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 const t0 = Date.now()
 comprueba(await esperaPack(real.version, 15, 'ui-5-instalando'), `JUGAR installs the server modpack ${real.version} (${Math.round((Date.now() - t0) / 1000)} s)`)
 pasosLentos('install steps')
@@ -231,7 +240,7 @@ adb('sh', '-c', `"echo sc_ci_option:1 >> '${run}/options.txt'"`)
 adb('sh', '-c', `"rm -f '${run}/modpack.cfg'; echo x > '${run}/mods/resto-ci.jar'"`)
 const ci = JSON.parse(execFileSync('cat', ['packci/sc-pack.json']).toString())
 await ev(`SC.debug('debug_manifest_url', 'http://10.0.2.2:8000/sc-pack.json')`)
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 const t1 = Date.now()
 comprueba(await esperaPack(ci.version, 15, 'ui-7-actualizando'), `a newly published pack (${ci.version}) is applied on JUGAR (${Math.round((Date.now() - t1) / 1000)} s)`)
 pasosLentos('update without modpack.cfg, steps')
@@ -244,7 +253,7 @@ comprueba(!mods2.includes('resto-ci.jar') && adb('sh', '-c', `"test -f '${run}/m
 // a normal update (cfg present now) must not copy the instance to .minecraft/backup (FCL's update task did, 27-10)
 const ci2 = { version: ci.version + '-2' }
 execFileSync('sh', ['-c', `sed -i 's/"version": *"[^"]*"/"version":"${ci2.version}"/' packci/sc-pack.json`])
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 const t2 = Date.now()
 comprueba(await esperaPack(ci2.version, 15, 'ui-7b-actualizando'), `a second update is applied (${Math.round((Date.now() - t2) / 1000)} s)`)
 pasosLentos('update with an unchanged pack, steps')
@@ -309,7 +318,8 @@ comprueba(errores.length === 0, `no JS errors (${errores.length})`)
 // server is only reported (it is checked on real phones in phase 6); the launch itself must happen.
 // Quick test on every version; the long one (this phase + the game watched 20 min) by hand or on Sundays (SC_PRUEBA)
 const COMPLETA = process.env.SC_PRUEBA === 'completa'
-informe.push('INFO ' + `emulator test: ${COMPLETA ? 'completa' : 'rapida'}`)
+const EXTRAS = process.env.SC_PRUEBA === 'extras'
+informe.push('INFO ' + `emulator test: ${process.env.SC_PRUEBA}`)
 if (COMPLETA) {
 // ---- Phase 6: the two phone modpacks. PRO is installed over the light one, the light one back (PRO's mods must go),
 // and the game below runs PRO, which tells which of its mods start on Android. ----
@@ -324,7 +334,7 @@ shot('ui-10-ajustes-modpack')
 await elige('pro')
 comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).includes('PRO · se instala'), 'choosing «Modpack PRO» says it installs on JUGAR')
 const t3 = Date.now()
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 comprueba(await esperaPack(pro.version, 25, 'ui-10-instalando-pro'), `JUGAR installs Móvil PRO ${pro.version} (${Math.round((Date.now() - t3) / 1000)} s)`)
 const modsPro = listaMods()
 comprueba(modsPro.length > mods.length && modsPro.some((m) => m.startsWith('entity_model_features')) && !modsPro.some((m) => /^(Ixeris|iris-fabric|BorderlessFullscreen)/.test(m)),
@@ -347,7 +357,7 @@ comprueba(/file\/SC-Pack\.zip/.test(packsPro) && !/file\/SC-Pack-Movil\.zip/.tes
 comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).startsWith('Modpack PRO'), 'home card shows Móvil PRO')
 await elige('movil')
 const t4 = Date.now()
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 comprueba(await esperaPack(real.version, 20, 'ui-10-vuelta-movil'), `back to the light modpack ${real.version} (${Math.round((Date.now() - t4) / 1000)} s)`)
 const modsVuelta = listaMods()
 comprueba(modsVuelta.length === mods.length && !modsVuelta.some((m) => m.startsWith('entity_model_features')), `PRO's mods are gone after switching back (${modsVuelta.length} jars)`)
@@ -356,15 +366,68 @@ comprueba(adb('cat', `'${run}/options.txt'`).includes('sc_ci_option:1'), "the pl
 adb('sh', '-c', `"sed -i 's/^key_gui.xaero_open_map:.*/key_gui.xaero_open_map:key.keyboard.m/' '${run}/options.txt'"`)
 comprueba(adb('cat', `'${run}/options.txt'`).includes('key_gui.xaero_open_map:key.keyboard.m'), 'test set-up: map key written on M')
 await elige('pro')
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 comprueba(await esperaPack(pro.version, 20, 'ui-10-pro-otra-vez'), 'PRO again, for the game check')
 comprueba((await teclaMapa()) === 'key_gui.xaero_open_map:key.keyboard.n', 'a map key left on M (same as «Pokémon») moves to N')
 }
 
+if (EXTRAS) {
+  const manifest = async (suffix) => (await fetch('https://descargas.servidorcobblemon.es/movil/sc-pack-' + suffix + '.json?t=' + Date.now())).json()
+  const versions = { movil: real.version, lite: (await manifest('lite')).version, pro: (await manifest('pro')).version }
+  const clean = () => adb('cat', `'${run}/options.txt'`).includes('sc_ci_option:1') &&
+    adb('cat', `'${run}/sc-ci-personal.txt'`) === 'untouched'
+  adb('sh', '-c', `"echo untouched > '${run}/sc-ci-personal.txt'"`)
+  // Cancel a real FCL install after the version marker has been cleared.
+  await elige('lite')
+  for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/1')`)
+  await play()
+  let cancelled = false
+  for (let i = 0; i < 600; i++) {
+    await sleep(1000)
+    if (await visible('#avisoError')) break
+    if ((await packDe()) === '' && await visible('#zonaProgreso')) {
+      await ev('SC.cancelarCarga()')
+      for (let n = 0; n < 60; n++) {
+        await sleep(1000)
+        if (!await visible('#zonaProgreso')) { cancelled = true; break }
+      }
+      break
+    }
+  }
+  comprueba(cancelled && clean(), 'cancelling a real FCL update preserves options and personal files')
+  let from = 'movil'
+  for (const target of ['lite', 'pro', 'movil', 'pro', 'lite', 'movil', 'lite']) {
+    await elige(target)
+    await play()
+    const ready = await esperaPack(versions[target], 18, 'extras-' + from + '-' + target)
+    const state = await profileState()
+    const modsHere = adb('ls', `'${run}/mods'`).split('\n')
+    const duplicates = modsHere.filter(m => /^(voicechat-|emotecraft-|xaero)/i.test(m))
+    const expected = target === 'lite' ? 0 : target === 'movil' ? 2 : 4
+    comprueba(ready && state.perfilInstalado === target && clean() && duplicates.length === expected,
+      `transition ${from} -> ${target} preserves files, bundled count ${duplicates.length}/${expected}`)
+    if (!ready) throw new Error('transition failed at ' + target)
+    from = target
+  }
+  const chosen = await extrasOf()
+  comprueba(extraKeys.every(id => chosen[id] === 'on') && chosen.touch, 'all SuperLite preferences survived six transitions')
+  // No grant is requested simply because voice chat is enabled.
+  comprueba(chosen.mic === off.mic, 'no microphone privilege changes during setup')
+  const permission = 'android.permission.RECORD_AUDIO'
+  if (!chosen.mic) {
+    adb('pm', 'set-permission-flags', pkg, permission, 'user-set', 'user-fixed')
+    await ev("SC.ajuste('extras','lite/mic/1')")
+    await sleep(800)
+    comprueba((await extrasOf()).micSettings, 'permanent denial offers Android settings')
+    adb('pm', 'clear-permission-flags', pkg, permission, 'user-set', 'user-fixed')
+    adb('pm', 'grant', pkg, permission)
+    comprueba((await extrasOf()).mic, 'grant is reflected in Android settings')
+  }
+}
 await ev(`SC.debug('debug_no_launch', '0')`)
 // The game stops at its title screen: the menus are checked there, and the CI test account never joins the real server
 await ev(`SC.debug('debug_no_server', '1')`)
-await ev(`document.getElementById('btnJugar').click()`)
+await play()
 let jvm = false
 for (let s = 0; s < 120 && !jvm; s += 5) {
   await sleep(5000)
@@ -406,7 +469,7 @@ if (PACK_PRUEBA && !caida) {
 }
 // Loading on a phone-sized screen: a screenshot every minute shows when the title screen is ready and how it looks
 const tiempos = []
-const minutos = COMPLETA ? 20 : 0
+const minutos = COMPLETA ? 20 : EXTRAS ? 5 : 0
 for (let m = 1; m <= minutos && !caida; m++) {
   shot(`ui-9-juego-${String(m).padStart(2, '0')}min`)
   const l = leeLog()
@@ -419,6 +482,14 @@ if (COMPLETA) comprueba(!caida, `Móvil PRO keeps running on Android while it lo
 const logJuego = leeLog()
 writeFileSync('evidence/juego-latest.log', logJuego + '\n')
 const lc = logcat()
+if (EXTRAS) {
+  for (const id of extraKeys) {
+    const matches = logJuego.match(new RegExp('^\\s*- ' + id + ' ', 'mg')) || []
+    comprueba(matches.length === 1, `Fabric loaded exactly one ${id} on SuperLite`)
+  }
+  comprueba(/SC-controls.*Loaded 5 extra shortcuts/.test(lc), 'all five default layout shortcuts rendered')
+  comprueba(!caida && /Reloading ResourceManager: .*SC-Pack-Movil/.test(logJuego), 'SuperLite with extras loads its resource pack')
+}
 informe.push('INFO ' + `game heap: ${(lc.match(/-Xmx\d+[mMgG]/) || ['not found'])[0]}`)
 // The heap is enough for our pack: Minecraft reached the reload with SC-Pack and did not drop it (OutOfMemoryError → SC-91)
 if (COMPLETA) {

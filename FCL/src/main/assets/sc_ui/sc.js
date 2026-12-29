@@ -306,10 +306,11 @@
     const parada = !!o.descarga && ahora - carga.cambio > 60000
     $('cargaTitulo').textContent = parada ? 'La descarga no avanza' : o.titulo
     $('cargaEtapa').textContent = o.etapa || ''
-    const sinDato = o.pct == null
+    const sinDato = !Number.isFinite(o.pct) || o.pct < 0
+    const pct = sinDato ? null : Math.min(100, Math.round(o.pct))
     $('cargaPista').classList.toggle('sinDato', sinDato)
-    $('cargaRelleno').style.width = sinDato ? '' : Math.round(o.pct) + '%'
-    $('cargaPct').textContent = sinDato ? '' : Math.round(o.pct) + ' %'
+    $('cargaRelleno').style.width = sinDato ? '' : pct + '%'
+    $('cargaPct').textContent = sinDato ? '' : pct + ' %'
     $('cargaCuenta').textContent = o.cuenta || ''
     // time left: given by Java (pace of this stage on this phone) or measured here from the percentage
     let restante = o.restante
@@ -364,8 +365,11 @@
         $('zonaJugar').hidden = true; $('zonaProgreso').hidden = false; $('avisoError').hidden = true
         $('progTexto').textContent = texto || ''
         $('progDetalle').textContent = detalle || ''
-        const v = pct < 0 ? 100 : Math.max(0, Math.min(100, pct))
-        $('progRelleno').style.width = v + '%'; $('progPct').textContent = pct < 0 ? '' : Math.round(v) + '%'
+        const known = Number.isFinite(pct) && pct >= 0
+        const value = known ? Math.min(100, Math.round(pct)) + '%' : ''
+        $('progPista').classList.toggle('sinDato', !known)
+        $('progRelleno').style.width = value
+        $('progPct').textContent = value
         return
       }
       const t = (texto || '').replace(/…$/, '')

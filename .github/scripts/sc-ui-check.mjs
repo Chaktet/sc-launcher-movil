@@ -518,6 +518,14 @@ for (let s = 0; s < 240 && !instalador; s += 3) {
   if (!instalador && await visible('#avisoError')) { informe.push('     error card: ' + await ev(`document.getElementById('errTitulo').textContent + ' · ' + document.getElementById('errTexto').textContent`)); break }
 }
 comprueba(!!instalador, `a newer app on the website is downloaded, checked and handed to Android's installer (${dialogo ? 'after «Actualizar»' : 'by itself on Wi-Fi'}: ${instalador || 'not opened'})`)
+// The activity can be resumed while the last launcher frame is still on screen.
+if (instalador) {
+  for (let i = 0; i < 12; i++) {
+    await sleep(250)
+    if (/mCurrentFocus[^\n]*packageinstaller/i.test(adb('dumpsys', 'window', 'displays'))) break
+  }
+  await sleep(400)
+}
 shot('ui-8c-instalador')
 if (instalador) { execFileSync('adb', ['shell', 'input', 'keyevent', 'KEYCODE_BACK']); await sleep(2500) }
 await ev(`SC.debug('debug_app_manifest_url', '')`)
@@ -595,18 +603,26 @@ if (EXTRAS) {
     let at = 0
     for (let i = 0; i < 2400; i++) {
       await sleep(250)
-      at = await ev(`(() => {
+      const sample = await ev(`(() => {
         const byId = id => document.getElementById(id)
         if (!byId('avisoError').hidden && byId('avisoError').offsetWidth) return -1
         const pct = parseInt(byId('cargaPct').textContent, 10)
         const cancel = byId('btnCargaCancelar')
         if (!byId('pCarga').hidden && !cancel.disabled && !cancel.hidden &&
             byId('cargaTitulo').textContent.startsWith('Descomprimiendo') && pct >= 25 && pct < 95) {
+          const bar = getComputedStyle(byId('cargaPista'))
+          const inner = parseFloat(bar.width) - parseFloat(bar.paddingLeft) - parseFloat(bar.paddingRight)
+          const shown = parseFloat(getComputedStyle(byId('cargaRelleno')).width) * 100 / inner
           cancel.click()
-          return pct
+          return { pct, shown }
         }
         return 0
       })()`)
+      at = sample?.pct ?? sample
+      if (at > 0) {
+        comprueba(Number.isFinite(sample.shown) && Math.abs(sample.shown - at) < 0.15,
+          'extraction bar matches its label on ' + target + ' (' + sample.shown + '% vs ' + at + '%)')
+      }
       if (at) break
       if (i > 24 && !await visible('#pCarga')) break
     }

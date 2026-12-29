@@ -202,7 +202,9 @@ jobs:
           disk-size: 8G
           # 6 GB, a common phone: the heap rule (ScMemoria) gives Móvil PRO its 4 GB here without the low-memory dialog
           ram-size: 6144M
-          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          # Headless API 34 intermittently loses the ADB transport during WebView transitions.
+          # Use ANGLE on SwiftShader, keeping the device, resolution, RAM and assertions unchanged.
+          emulator-options: -no-window -gpu swangle -no-snapshot -noaudio -no-boot-anim -camera-back none
           script: bash .github/scripts/sc-smoke.sh
 
       - uses: actions/upload-artifact@v6
@@ -216,4 +218,9 @@ jobs:
       - name: Result of the emulator test
         run: |
           cat evidence/ui-check.txt 2>/dev/null || true
+          if [ "$(cat evidence/resultado.txt 2>/dev/null)" != "0" ]; then
+            free -m || true
+            df -h "$RUNNER_TEMP" || true
+            cat /sys/fs/cgroup/memory.events 2>/dev/null || true
+          fi
           test "$(cat evidence/resultado.txt 2>/dev/null)" = "0" || { echo "::error::emulator test failed or did not finish (evidence/resultado.txt)"; exit 1; }

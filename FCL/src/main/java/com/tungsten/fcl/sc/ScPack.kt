@@ -128,7 +128,7 @@ object ScPack {
                 val m = runCatching { fetchManifest(MANIFESTS.getValue(perfil), null) }.getOrNull() ?: return@execute
                 val instalado = installedVersion(activity) == m.version && installedProfile(activity) == perfil && repo.hasVersion(INSTANCE)
                 if (!instalado) {
-                    download(m, silencioso = true) // JUGAR will find it ready
+                    download(m, if (repo.hasVersion(INSTANCE)) repo.getRunDirectory(INSTANCE) else null, silencioso = true) // JUGAR will find it ready
                 } else {
                     val p = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     if (ahora - p.getLong(KEY_REVISADO, 0) > 20 * 3_600_000L) {
@@ -236,8 +236,8 @@ object ScPack {
         val digest = prefs.getString(KEY_ARCHIVE, null)
         if (!hasInstance || installed != manifest.version || installedProfile(activity) != perfil ||
             (digest != null && digest != manifest.sha256)) {
-            val mrpack = download(manifest)
             val runDir = repo.getRunDirectory(INSTANCE)
+            val mrpack = download(manifest, runDir)
             val configuration = repo.getModpackConfiguration(INSTANCE)
             val update = hasInstance && configuration.isFile
             val reuseRuntime = installed != null && update && runCatching {
@@ -459,7 +459,17 @@ object ScPack {
      */
     private val descargaLock = java.util.concurrent.locks.ReentrantLock()
 
-    private fun download(m: Manifest, silencioso: Boolean = false): File {
+    // Read only an unambiguous, locally installed SC jar. Archive names and
+    // network metadata never choose a file on the player's phone.
+    private fun installedMenu(runDir: File?): File? = runCatching {
+        val mods = File(runDir?.canonicalFile ?: return null, "mods")
+        if (mods.canonicalFile != mods.absoluteFile) return null
+        val pattern = Regex("sc-menus-cliente-[0-9]+[.][0-9]+[.][0-9]+[.]jar")
+        mods.listFiles { _, name -> pattern.matches(name) }?.singleOrNull()
+            ?.takeIf { it.isFile && it.canonicalFile == it.absoluteFile }
+    }.getOrNull()
+
+    private fun download(m: Manifest, runDir: File? = null, silencioso: Boolean = false): File {
         val dir = File(FCLPath.CACHE_DIR).apply { mkdirs() }
         val target = File(dir, "sc-pack-${m.version}.mrpack")
         if (target.length() == m.size && sha256(target) == m.sha256) return target
@@ -485,7 +495,8 @@ object ScPack {
                 val tmp = File(dir, target.name + ".delta")
                 tmp.delete()
                 if (!silencioso) ui("Reutilizando archivos del móvil…", -1)
-                if (ScRanges.assemble(previous, tmp, m.url, m.size, m.sha256, ::siCancelado, { conexionActual = it })) {
+                if (ScRanges.assemble(previous, tmp, m.url, m.size, m.sha256, ::siCancelado,
+                        { conexionActual = it }, installedMenu(runDir))) {
                     siCancelado()
                     if (tmp.renameTo(target)) return target
                     tmp.delete()

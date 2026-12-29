@@ -41,7 +41,30 @@ public final class ScPackDeltaTest {
         }
     }
 
-    static void exercise(File old, File next, Path root, String test) throws Exception {
+    static void withJar(File file, File jar, int version) throws IOException {
+        try (var z = new ZipOutputStream(new FileOutputStream(file))) {
+            var data = new byte[1200000];
+            new java.util.Random(46).nextBytes(data);
+            var entry = new ZipEntry("overrides/shared.bin");
+            entry.setTime(1700000000000L);
+            z.putNextEntry(entry);
+            z.write(data);
+            z.closeEntry();
+            data = Files.readAllBytes(jar.toPath());
+            entry = new ZipEntry("overrides/mods/sc-menus-cliente-2." + version + ".0.jar");
+            entry.setTime(1700000000000L);
+            var crc = new java.util.zip.CRC32();
+            crc.update(data);
+            entry.setCrc(crc.getValue());
+            entry.setMethod(ZipEntry.STORED);
+            entry.setSize(data.length);
+            z.putNextEntry(entry);
+            z.write(data);
+            z.closeEntry();
+        }
+    }
+
+    static void exercise(File old, File next, Path root, String test, File... menu) throws Exception {
         File tmp = root.resolve(test + ".tmp").toFile();
         var digest = MessageDigest.getInstance(test.equals("sha512") ? "SHA-512" : "SHA-256");
         try(var stream = new java.security.DigestInputStream(new FileInputStream(next),digest)) {
@@ -65,9 +88,10 @@ public final class ScPackDeltaTest {
                     bytes[0]+=n;
                     count-=n;
                 }
-            }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); });
-            if(calls[0]>20 || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
+            }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); }, menu.length == 0 ? null : menu[0]);
+            if(calls[0]>(menu.length == 0 ? 20 : 42) || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
                 throw new AssertionError(test);
+            if (test.equals("menu") && size >= 600000) throw new AssertionError("Menu downloaded in full");
             Files.delete(tmp.toPath());
             System.out.println(test+" bytes="+size+" full="+next.length()+" calls="+calls[0]);
         } catch(IOException | CancellationException e) {
@@ -79,12 +103,21 @@ public final class ScPackDeltaTest {
 
     public static void main(String[] args) throws Exception {
         Path root=Files.createTempDirectory("sc-range");
-        if(args.length==2) {
+        if(args.length==3) {
+            exercise(new File(args[0]),new File(args[1]),root,"sha256",new File(args[2]));
+        } else if(args.length==2) {
             exercise(new File(args[0]),new File(args[1]),root,"sha512");
         } else {
             File a=root.resolve("a.zip").toFile(), b=root.resolve("b.zip").toFile();
             write(a,1);write(b,2);
             for (String s : new String[]{"sha256","sha512","error-cut","error-corrupt","error-cancel"}) exercise(a,b,root,s);
+            File outerA = root.resolve("old.mrpack").toFile(), outerB = root.resolve("new.mrpack").toFile();
+            withJar(outerA, a, 34); withJar(outerB, b, 35);
+            exercise(outerA, outerB, root, "menu", a);
+            exercise(outerA, outerB, root, "missing", root.resolve("gone.jar").toFile());
+            exercise(outerA, outerB, root, "error-corrupt", a);
+            exercise(outerA, outerB, root, "error-cancel", a);
+            Files.delete(outerA.toPath()); Files.delete(outerB.toPath());
             scattered(a, 3); scattered(b, 4);
             exercise(a, b, root, "scattered");
             Files.delete(a.toPath()); Files.delete(b.toPath());

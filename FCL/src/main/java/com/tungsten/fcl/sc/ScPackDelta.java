@@ -47,6 +47,7 @@ public final class ScPackDelta {
     private static final class Records {
         final int[] offsets, lengths;
         final long[] keys;
+        int menuIndex = -1, menuHeader, menuSize;
 
         Records(byte[] tail, int base) throws IOException {
             ByteBuffer b = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
@@ -74,6 +75,17 @@ public final class ScPackDelta {
                 for (int k = p + 8; k < p + 28; k++) key = 31 * key + tail[k];
                 for (int k = p + 46; k < nameEnd; k++) key = 31 * key + tail[k];
                 keys[i] = key;
+                int nameSize = nameEnd - p - 46;
+                if (b.getShort(p + 10) == 0 && (b.getShort(p + 8) & 9) == 0
+                        && nameSize >= 36 && nameSize <= 80 && tail[p + 46] == 'o'
+                        && b.getInt(p + 20) == b.getInt(p + 24)
+                        && new String(tail, p + 46, nameSize, java.nio.charset.StandardCharsets.US_ASCII)
+                            .matches("overrides/mods/sc-menus-cliente-[0-9]+[.][0-9]+[.][0-9]+[.]jar")) {
+                    check(menuIndex == -1);
+                    menuIndex = i;
+                    menuHeader = 30 + nameSize;
+                    menuSize = b.getInt(p + 24);
+                }
                 int start = b.getInt(p + 42);
                 check(start < base && (i == 0 ? start == 0 : start > offsets[i-1]));
                 offsets[i] = start;
@@ -187,9 +199,82 @@ public final class ScPackDelta {
         return reuse;
     }
 
+    // One nested file, never arbitrary recursive archives. A stored menu mod is a ZIP
+    // with its own central directory. The signed outer digest verifies every byte.
+    private static void writeRecords(RandomAccessFile source, Records next, int[] reuse, Source remote,
+                                     OutputStream out, byte[] block, Runnable cancel, File installedMenu) throws IOException {
+        int menu = installedMenu == null ? -1 : next.menuIndex;
+        for (int i = 0; i < reuse.length;) {
+            cancel.run();
+            int first = i++;
+            int count = next.lengths[first];
+            if (first == menu && reuse[first] < 0) {
+                int start = next.offsets[first];
+                int length = next.menuSize;
+                int header = count - length;
+                if (header == next.menuHeader && length >= 1024 * 1024 && length <= 128 * 1024 * 1024
+                        && writeMenu(installedMenu, remote, start, header, length, out, block, cancel)) continue;
+            }
+            while (i < reuse.length && i != menu && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
+                count += next.lengths[i++];
+            if (reuse[first] < 0) {
+                remote.read(next.offsets[first], count, out);
+            } else {
+                source.seek(reuse[first]);
+                while (count > 0) {
+                    cancel.run();
+                    int n = Math.min(count, block.length);
+                    source.readFully(block, 0, n);
+                    out.write(block, 0, n);
+                    count -= n;
+                }
+            }
+        }
+    }
+
+    private static boolean writeMenu(File file, Source remote, int start, int header, int length,
+                                     OutputStream out, byte[] block, Runnable cancel) throws IOException {
+        boolean started = false;
+        try (RandomAccessFile local = new RandomAccessFile(file, "r")) {
+            if (local.length() > 128 * 1024 * 1024) return false;
+            Records old = Records.local(local);
+            Source jar = (pos, n, sink) -> {
+                check(pos >= 0 && n > 0 && pos <= length - n);
+                remote.read(start + header + pos, n, sink);
+            };
+            cancel.run();
+            int offset = directoryOffset(bytes(jar, length - FOOTER, FOOTER), length);
+            check(length - offset <= 2 * 1024 * 1024);
+            byte[] tail = bytes(jar, offset, length - offset);
+            Records next = new Records(tail, offset);
+            int[] reuse = plan(next, old, length, offset);
+            cancel.run();
+            started = true;
+            remote.read(start, header, out);
+            writeRecords(local, next, reuse, jar, out, block, cancel, null);
+            out.write(tail);
+            return true;
+        } catch (IOException e) {
+            cancel.run();
+            // An absent or incompatible jar must not force a full pack transfer.
+            if (!started) return false;
+            throw e;
+        }
+    }
+
     /** Destination must be a fresh temporary sibling. Caller owns the final atomic rename. */
     public static long build(File base, File dest, long expectedSize, String expectedHex,
                              Source remote, Runnable checkCancellation) throws IOException {
+        return build(base, dest, expectedSize, expectedHex, remote, checkCancellation, null);
+    }
+
+    public static long build(File base, File dest, long expectedSize, String expectedHex,
+                             Source upstream, Runnable checkCancellation, File installedMenu) throws IOException {
+        long[] transferred = {0};
+        Source remote = (offset, size, out) -> {
+            upstream.read(offset, size, out);
+            transferred[0] += size;
+        };
         check(expectedSize > 1_048_576 && expectedSize < Integer.MAX_VALUE);
         check(expectedHex.matches("[0-9a-f]{64}|[0-9a-f]{128}"));
         int length = (int) expectedSize;
@@ -207,32 +292,12 @@ public final class ScPackDelta {
             byte[] tail = bytes(remote, offset, length - offset);
             Records next = new Records(tail, offset);
             int[] reuse = plan(next, old, length, offset);
-            long transferred = FOOTER + tail.length;
             check(dest.createNewFile());
             boolean complete = false;
             try {
                 try (var out = new DigestOutputStream(new BufferedOutputStream(new FileOutputStream(dest), 128 * 1024), digest)) {
                     byte[] block = new byte[128 * 1024];
-                    for (int i = 0; i < reuse.length;) {
-                        checkCancellation.run();
-                        int first = i++;
-                        int count = next.lengths[first];
-                        while (i < reuse.length && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
-                            count += next.lengths[i++];
-                        if (reuse[first] < 0) {
-                            remote.read(next.offsets[first], count, out);
-                            transferred += count;
-                        } else {
-                            source.seek(reuse[first]);
-                            while (count > 0) {
-                                checkCancellation.run();
-                                int n = Math.min(count, block.length);
-                                source.readFully(block, 0, n);
-                                out.write(block, 0, n);
-                                count -= n;
-                            }
-                        }
-                    }
+                    writeRecords(source, next, reuse, remote, out, block, checkCancellation, installedMenu);
                     out.write(tail);
                 }
                 checkCancellation.run();
@@ -241,7 +306,7 @@ public final class ScPackDelta {
                 for (int i = 0; i < sum.length; i++)
                     check((sum[i] & 255) == Integer.parseInt(expectedHex.substring(2*i, 2*i+2), 16));
                 complete = true;
-                return transferred;
+                return transferred[0];
             } finally {
                 if (!complete) dest.delete();
             }

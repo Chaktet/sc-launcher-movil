@@ -69,6 +69,26 @@ if (process.argv.includes('--revoked')) {
     // A new process must read the same signed screen set without a second full scan.
     const root = adb('find', '/sdcard/SCLauncher', '-maxdepth', '4', '-type', 'd', '-name', "'SC Cobblemon'").split('\n')[0]
     if (root !== '/sdcard/SCLauncher/.minecraft/versions/SC Cobblemon') throw new Error('Missing installed instance')
+    // Inspect only the managed paths in the throwaway test instance. The second game
+    // process may have repaired the file by the time its log reaches the runner.
+    const readConfig = expression => execFileSync('adb', ['exec-out',
+      `cd '${root}/config' && ${expression}`], { maxBuffer: 16 * 1024 * 1024, timeout: 120000 })
+    const state = JSON.parse(readConfig('cat sc-menus-cliente/estado.json'))
+    const hashes = readConfig('cd fancymenu && find . -type f -print0 | xargs -0 sha256sum')
+    const actual = new Map(hashes.toString().split(/\r?\n/).flatMap(row => {
+      const m = row.match(/^([a-fA-F0-9]{64})\s+[*]?[.][/](.+)$/)
+      return m ? [[m[2], m[1].toLowerCase()]] : []
+    }))
+    const mismatches = state.managed.filter(path => actual.get(path) !== state.cache[path]?.[2])
+    writeFileSync('evidence/menus-before-reopen.json', JSON.stringify({
+      version: state.version, serial: state.serial, managed: state.managed.length,
+      found: actual.size, changed: mismatches.slice(0, 40).map(path => ({
+        path, expected: state.cache[path], actual: actual.get(path) ?? null
+      }))
+    }, null, 2))
+    if (mismatches.includes('custom_gui_screens.txt')) {
+      writeFileSync('evidence/custom_gui_screens.txt', readConfig('cat fancymenu/custom_gui_screens.txt'))
+    }
     const latest = "'" + root + "/logs/latest.log'"
     const modified = () => adb('sh', '-c', `"stat -c %Y ${latest} 2>/dev/null || true"`)
     const before = modified()
@@ -87,7 +107,7 @@ if (process.argv.includes('--revoked')) {
     const result = (fast ? 'OK' : 'FAIL') + ' second start after microphone revocation: ' + (line || 'no new sync result')
     writeFileSync('evidence/menus-warm.txt', result + '\n')
     console.log(result)
-    if (!fast) process.exit(1)
+    // Keep the controls evidence even if the separate sync assertion fails.
     // Show the in-game control layer on the real FCL views, without joining a server.
     let preview = false
     for (let tries = 0; tries < 48; tries++) {
@@ -121,6 +141,7 @@ if (process.argv.includes('--revoked')) {
         throw new Error('Overlapping targets: ' + a.text + ' / ' + b.text)
     }
     console.log('OK   Five shortcuts and ten basic controls visible with no overlapping targets')
+    if (!fast) process.exit(1)
   }
   ws.close()
   process.exit(ok ? 0 : 1)

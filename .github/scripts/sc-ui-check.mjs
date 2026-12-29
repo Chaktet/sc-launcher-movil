@@ -286,6 +286,10 @@ await play()
 const t0 = Date.now()
 comprueba(await esperaPack(real.version, 15, 'ui-5-instalando'), `JUGAR installs the server modpack ${real.version} (${Math.round((Date.now() - t0) / 1000)} s)`)
 pasosLentos('install steps')
+// The global speed timer keeps ticking once a second after the install completes.
+// A leaked listener used to reopen the loading page at 99% even after a successful update.
+await sleep(2200)
+comprueba(!await visible('#pCarga') && await visible('#btnJugar'), 'the play screen stays open after two idle speed samples')
 shot('ui-6-instalado')
 const run = adb('find', '/sdcard/SCLauncher', '-maxdepth', '4', '-type', 'd', '-name', "'SC Cobblemon'").split('\n')[0]
 comprueba(run.length > 0, `instance folder exists: ${run}`)

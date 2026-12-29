@@ -32,28 +32,27 @@ object ScCarga {
         "launch.state.waiting_launching" to "Abriendo el juego",
     )
 
-    @Volatile private var actualExecutor: TaskExecutor? = null
+    private val actualExecutor = java.util.concurrent.atomic.AtomicReference<TaskExecutor?>(null)
 
     /** «Cancelar» / «Reintentar» of the screen: stops the launch (cargaFin follows from onStop). */
-    fun cancelar() { actualExecutor?.cancel() }
+    fun cancelar() { actualExecutor.get()?.cancel() }
 
     @JvmStatic
     fun adjuntar(executor: TaskExecutor) {
-        actualExecutor = executor
+        actualExecutor.set(executor)
         val inicio = System.currentTimeMillis()
         val hechos = ConcurrentHashMap<String, AtomicInteger>()
         val vistos = ConcurrentHashMap<String, AtomicInteger>()
         val inicioEtapa = ConcurrentHashMap<String, Long>()
         val actual = java.util.concurrent.atomic.AtomicReference("launch.state.version")
         val velocidad = AtomicLong(0)
-        val ultimoEnvio = AtomicLong(0)
+        val progress = ScProgress(FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java))
 
         fun etapa(t: Task<*>): String? = (t.inheritedStage ?: t.stage)?.takeIf { it in ETAPAS }
 
-        fun enviar(forzar: Boolean = false) {
+        fun enviar(forzar: Boolean = false) = progress.render(forzar) {
+            if (actualExecutor.get() !== executor) return@render
             val ahora = System.currentTimeMillis()
-            if (!forzar && ahora - ultimoEnvio.get() < 250) return
-            ultimoEnvio.set(ahora)
             val e = actual.get()
             val hecho = hechos[e]?.get() ?: 0
             val total = vistos[e]?.get() ?: 0
@@ -91,17 +90,15 @@ object ScCarga {
             }
 
             override fun onStop(success: Boolean, executor: TaskExecutor) {
+                progress.close()
+                if (!actualExecutor.compareAndSet(executor, null)) return
                 if (success) ScArranque.segundosPreparacion = (System.currentTimeMillis() - inicio) / 1000
-                alVelocidad?.let { h -> runCatching { FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).unregister(h) } }
                 ScUi.js("scApp.cargaFin(${success})")
             }
         })
         val handler = java.util.function.Consumer<FetchTask.SpeedEvent> { ev -> velocidad.set(ev.speed.toLong()); enviar() }
-        alVelocidad = handler
-        FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).registerWeak(handler)
+        progress.listen(handler)
         enviar(true)
     }
 
-    // kept here so the weak registration lives as long as the launch
-    @Volatile private var alVelocidad: java.util.function.Consumer<FetchTask.SpeedEvent>? = null
 }

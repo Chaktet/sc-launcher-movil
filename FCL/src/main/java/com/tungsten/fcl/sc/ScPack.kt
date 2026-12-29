@@ -640,7 +640,8 @@ object ScPack {
         val latch = CountDownLatch(1)
         var ok = false
         var error: Exception? = null
-        var finished = 0
+        val completed = java.util.concurrent.atomic.AtomicInteger(0)
+        val progress = ScProgress(FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java))
         lateinit var executor: TaskExecutor
         // The last steps are the big downloads (Cobblemon alone is 140 MB) and can take minutes on a slow connection:
         // the download speed shows they are moving (players reported «stuck at 99 %», 27-10)
@@ -652,7 +653,7 @@ object ScPack {
         var ultimoHecho = -1L
         var desdeHecho = 0L
         val primerFallo = java.util.concurrent.atomic.AtomicReference<Pair<Task<*>, Throwable>?>(null)
-        fun paint() {
+        fun paint(force: Boolean = false) = progress.render(force) {
             local.get()?.let { t ->
                 val hechos = t.filesDone
                 val de = t.filesTotal
@@ -663,8 +664,9 @@ object ScPack {
                 val detalle = if (de > 0) "%,d de %,d archivos".format(hechos, de).replace(',', '.') +
                     (nombre?.let { " · $it" } ?: "") else ""
                 ui("Descomprimiendo el modpack (archivos del juego)…", if (de > 0) (hechos * 100 / de).toInt() else -1, detalle)
-                return
+                return@render
             }
+            val finished = completed.get()
             val total = executor.taskCount.coerceAtLeast(1)
             val mbs = if (speed.get() > 0) " · " + "%.1f".format(speed.get() / 1_048_576.0) + " MB/s" else ""
             val detail = if (total - finished in 1..50 && speed.get() > 0) "Descargando los últimos archivos$mbs" else "$finished / $total pasos$mbs"
@@ -673,7 +675,7 @@ object ScPack {
         executor = task.executor(object : TaskListener() {
             override fun onRunning(task: Task<*>) {
                 inicio[task] = System.currentTimeMillis()
-                if (task is com.tungsten.fclcore.mod.ModpackInstallTask<*>) { local.set(task); paint() }
+                if (task is com.tungsten.fclcore.mod.ModpackInstallTask<*>) { local.set(task); paint(true) }
             }
 
             override fun onFinished(task: Task<*>) {
@@ -683,7 +685,7 @@ object ScPack {
                     if (ms > 2000) Logging.LOG.log(Level.INFO, "SC pack: step ${task.javaClass.simpleName} took $ms ms")
                 }
                 if (local.get() === task) local.set(null)
-                finished++
+                completed.incrementAndGet()
                 paint()
             }
 
@@ -697,11 +699,11 @@ object ScPack {
             override fun onStop(success: Boolean, executor: TaskExecutor) {
                 ok = success
                 error = executor.exception
+                progress.close()
                 latch.countDown()
             }
         })
-        // registered once executor exists (the speed timer fires every second from its own thread); kept in a local
-        // so the weak registration lives until the install ends
+        // The speed timer fires every second from its own thread, even after FCL stops.
         // a download that stays at 0 B/s for 3 minutes is reported once (SC-41), with the step it stopped at (s) and the
         // step running longest (k). The speed timer fires every second even when nothing downloads, so the clock only
         // runs while a FetchTask is executing: local steps (unpacking, «103 / 103 pasos») sent false SC-41s (27-10)
@@ -716,12 +718,12 @@ object ScPack {
                     val paso = inicio.entries.minByOrNull { it.value }?.key?.javaClass?.simpleName
                         ?.takeIf { Regex("^[A-Za-z0-9._-]{1,60}$").matches(it) } ?: "otro"
                     MainActivity.getInstance()?.let {
-                        ScAvisos.enviar(it, ScAvisos.DESCARGA_PARADA, mapOf("s" to "$finished-${executor.taskCount}", "k" to paso))
+                        ScAvisos.enviar(it, ScAvisos.DESCARGA_PARADA, mapOf("s" to "${completed.get()}-${executor.taskCount}", "k" to paso))
                     }
                 }
             }
         }
-        FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).registerWeak(speedHandler)
+        progress.listen(speedHandler)
         try {
             siCancelado()
             executor.start()
@@ -733,8 +735,8 @@ object ScPack {
             siCancelado()
         } finally {
             tareaActual = null
-            // also on Cancelar: a handler left registered keeps reading 0 B/s and sent a late SC-41
-            FetchTask.speedEvent.channel(FetchTask.SpeedEvent::class.java).unregister(speedHandler)
+            // Also release the handler if start() fails or the waiting thread is interrupted.
+            progress.close()
         }
         if (!ok) {
             Logging.LOG.log(Level.WARNING, "SC pack: install/update failed", error)

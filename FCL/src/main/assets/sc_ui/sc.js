@@ -418,7 +418,14 @@
   notaAuto(); document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') notaAuto() })
   // a newer app on our website: checked at start, when coming back to the app and every 30 min (Wi-Fi: installs by itself)
   if (SC.buscarActualizacion) {
-    const fondo = () => { SC.buscarActualizacion(); if (SC.prepararEnFondo) setTimeout(() => SC.prepararEnFondo(), 20000) }
+    let prefetchTimer
+    const fondo = () => {
+      SC.buscarActualizacion()
+      clearTimeout(prefetchTimer)
+      if (SC.prepararEnFondo) prefetchTimer = setTimeout(() => {
+        if (document.visibilityState === 'visible' && $('pCarga').hidden) SC.prepararEnFondo()
+      }, 20000)
+    }
     fondo()
     document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') fondo() })
     setInterval(() => { if (document.visibilityState === 'visible') fondo() }, 30 * 60 * 1000)

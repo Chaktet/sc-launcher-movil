@@ -68,11 +68,13 @@ object ScPack {
     private val OVERRIDE_DIRS = listOf("overrides/", "client-overrides/")
     private val PACK_OPTION_KEYS = setOf("resourcePacks", "incompatibleResourcePacks")
 
-    private val running = AtomicBoolean(false)
+    private val work = ScPackWork<Request>()
+    private data class Request(val activity: MainActivity, val repair: Boolean)
+    @Volatile private var prefetchGuard: ScPrefetchGuard? = null
 
     // «Cancelar» / «Reintentar» while the pack downloads or installs (a player on a dropping connection had to close
     // the app to try again, 27-10): stops our own download and FCL's install task
-    @Volatile private var cancelado = false
+    private val cancelado get() = work.cancelled
     @Volatile private var tareaActual: TaskExecutor? = null
     @Volatile private var conexionActual: HttpURLConnection? = null
 
@@ -80,16 +82,25 @@ object ScPack {
     @JvmStatic fun protectsInstall(repo: com.tungsten.fcl.game.FCLGameRepository, id: String?) =
         id == INSTANCE && protectedRepo === repo
 
-    fun changingSettingsLocked() = running.get() && !enFondo
+    fun changingSettingsLocked() = work.locked()
 
     fun cancelar() {
-        if (!running.get()) return
-        cancelado = true
-        tareaActual?.cancel()
-        runCatching { conexionActual?.disconnect() }
+        // Never close a subsequent request's connection while the cancelled worker unwinds.
+        val (task, connection) = synchronized(work) {
+            if (!work.cancel()) return
+            tareaActual to conexionActual
+        }
+        task?.cancel()
+        runCatching { connection?.disconnect() }
     }
 
-    private fun siCancelado() { if (cancelado) throw ScError("Cancelado", "") }
+    private fun siCancelado() {
+        if (cancelado || prefetchGuard?.stop() == true) throw ScError("Cancelado", "")
+    }
+
+    private fun beforeTransfer() {
+        if (cancelado || prefetchGuard?.stop(force = true) == true) throw ScError("Cancelado", "")
+    }
 
     /**
      * Debug builds only (CI emulator test): prefs "sc" may point at a test manifest (debug_manifest_url, any host)
@@ -103,29 +114,32 @@ object ScPack {
 
 
     private fun ui(texto: String, pct: Int, detalle: String = "") {
-        if (enFondo) return // the background check works without touching the page
+        if (work.background) return // the background check works without touching the page
         ScUi.js("scApp.progreso(${JSONObject.quote(texto)}, $pct, ${JSONObject.quote(detalle)})")
     }
 
     // ---- In the background (Felix 27-10): on Wi-Fi the next pack is downloaded before JUGAR, and once a day the
     // installed files are checked (sha1 of the downloads, size+CRC of the bundled mods/packs) and the broken ones fixed.
-    @Volatile private var enFondo = false
-    @Volatile private var jugarPendiente: MainActivity? = null
     @Volatile private var ultimoFondo = 0L
     private const val KEY_REVISADO = "revision_silenciosa"
 
     fun prepararEnFondo(activity: MainActivity) {
         val ahora = System.currentTimeMillis()
         if (ahora - ultimoFondo < 30 * 60_000 || !ScAppUpdate.sinCoste(activity)) return
-        if (!running.compareAndSet(false, true)) return
+        if (!work.beginPrefetch()) return
         ultimoFondo = ahora
-        enFondo = true
         Schedulers.io().execute {
             try {
                 val perfil = profile(activity)
+                prefetchGuard = ScPrefetchGuard {
+                    !activity.isFinishing && !activity.isDestroyed && profile(activity) == perfil && ScAppUpdate.sinCoste(activity)
+                }
                 val repo = Profiles.getSelectedProfile().repository
                 if (!repo.isLoaded) repo.refreshVersions()
-                val m = runCatching { fetchManifest(MANIFESTS.getValue(perfil), null) }.getOrNull() ?: return@execute
+                beforeTransfer()
+                val debugUrl = debugPrefs(activity)?.getString(DEBUG_MANIFEST_KEYS.getValue(perfil), null)?.takeIf { it.isNotBlank() }
+                val m = runCatching { fetchManifest(MANIFESTS.getValue(perfil), debugUrl) }.getOrNull() ?: return@execute
+                beforeTransfer()
                 val instalado = installedVersion(activity) == m.version && installedProfile(activity) == perfil && repo.hasVersion(INSTANCE)
                 if (!instalado) {
                     download(m, if (repo.hasVersion(INSTANCE)) repo.getRunDirectory(INSTANCE) else null, silencioso = true) // JUGAR will find it ready
@@ -133,16 +147,19 @@ object ScPack {
                     val p = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
                     if (ahora - p.getLong(KEY_REVISADO, 0) > 20 * 3_600_000L) {
                         val cache = File(FCLPath.CACHE_DIR, "sc-pack-${m.version}.mrpack").takeIf { it.isFile && it.length() == m.size }
-                        if (cache != null) verifyFiles(cache, repo.getRunDirectory(INSTANCE))
-                        p.edit().putLong(KEY_REVISADO, ahora).apply()
+                        if (cache != null) {
+                            verifyFiles(cache, repo.getRunDirectory(INSTANCE))
+                            p.edit().putLong(KEY_REVISADO, System.currentTimeMillis()).apply()
+                        }
                     }
                 }
             } catch (e: Throwable) {
                 Logging.LOG.log(Level.INFO, "SC pack: background work stopped", e)
             } finally {
-                enFondo = false
-                running.set(false)
-                jugarPendiente?.let { a -> jugarPendiente = null; playWhenReady(a) }
+                prefetchGuard = null
+                work.finishPrefetch { ScUi.js("scApp.cancelado()") }?.let { next ->
+                    startUserRequest(next.activity, next.repair)
+                }
             }
         }
     }
@@ -165,17 +182,21 @@ object ScPack {
 
     /** JUGAR: makes sure the pack is current (installing/updating it if needed) and then launches the game. */
     fun playWhenReady(activity: MainActivity, forceRepair: Boolean = false) {
-        if (!running.compareAndSet(false, true)) {
-            // the background check is running: JUGAR starts as soon as it ends (it never repeats its work)
-            if (enFondo && !forceRepair) { jugarPendiente = activity; ScUi.js("scApp.progreso('Terminando una revisión de archivos…', -1, '')") }
-            // a cancelled run still finishing its current file: say so instead of doing nothing
-            else if (cancelado) ScUi.js("scApp.progreso('Cancelando…', -1, '')")
+        val start = work.request(Request(activity, forceRepair)) {
+            ScUi.js("scApp.progreso('Terminando una revisión de archivos…', -1, '')")
+        }
+        if (start) startUserRequest(activity, forceRepair)
+    }
+
+    private fun startUserRequest(activity: MainActivity, forceRepair: Boolean) {
+        if (activity.isFinishing || activity.isDestroyed) {
+            work.finish()
             return
         }
-        cancelado = false
         ScServicioDescarga.empezar(activity)
         Schedulers.io().execute {
             try {
+                siCancelado()
                 prepare(activity, forceRepair)
                 val noLaunch = debugPrefs(activity)?.getBoolean("debug_no_launch", false) == true
                 val request = if (forceRepair || noLaunch) null else
@@ -203,8 +224,7 @@ object ScPack {
                 ScAvisos.enviar(activity, ScAvisos.INESPERADO, mapOf("n" to ScAvisos.clase(e)))
                 ScUi.js("scApp.error('No se pudo preparar el juego', ${JSONObject.quote(e.message ?: e.javaClass.simpleName)})")
             } finally {
-                ScServicioDescarga.terminar(activity)
-                running.set(false)
+                try { ScServicioDescarga.terminar(activity) } finally { work.finish() }
             }
         }
     }
@@ -252,7 +272,8 @@ object ScPack {
                 pantallasRevisionCompleta(runDir)
                 siCancelado()
                 if (perfil == PROFILE_LITE) ScEmotes.remember(activity, mrpack, manifest.version)
-                check(prefs.edit().putString(KEY_VERSION, manifest.version).commit())
+                check(prefs.edit().putString(KEY_VERSION, manifest.version)
+                    .putLong(KEY_REVISADO, System.currentTimeMillis()).commit())
                 Logging.LOG.log(Level.INFO, "SC pack: identical archive verified")
                 antesDeJugar(activity, repo, manifest)
                 return
@@ -339,7 +360,9 @@ object ScPack {
                 siCancelado()
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil)
-                    .putString(KEY_ARCHIVE, manifest.sha256).commit())
+                    .putString(KEY_ARCHIVE, manifest.sha256)
+                    // Skip the daily I/O pass right after a complete verification.
+                    .putLong(KEY_REVISADO, System.currentTimeMillis()).commit())
                 complete = true
                 options.finish()
                 if (freshMenus?.finish(mrpack) == true)
@@ -355,6 +378,7 @@ object ScPack {
             val archive = download(manifest)
             verifyFiles(archive, repo.getRunDirectory(INSTANCE))
             if (perfil == PROFILE_LITE) ScEmotes.remember(activity, archive, manifest.version)
+            prefs.edit().putLong(KEY_REVISADO, System.currentTimeMillis()).apply()
             pantallasRevisionCompleta(repo.getRunDirectory(INSTANCE))
         }
         antesDeJugar(activity, repo, manifest)
@@ -523,6 +547,7 @@ object ScPack {
                 val tmp = File(dir, target.name + ".delta")
                 tmp.delete()
                 if (!silencioso) ui("Reutilizando archivos del móvil…", -1)
+                beforeTransfer()
                 if (ScRanges.assemble(previous, tmp, m.url, m.size, m.sha256, ::siCancelado,
                         { conexionActual = it }, installedMenu(runDir), installedUi(runDir))) {
                     siCancelado()
@@ -544,6 +569,7 @@ object ScPack {
                 }
                 val url = urls[if (intento == 0) 0 else intento % urls.size]
                 try {
+                    beforeTransfer()
                     descargarTramo(m, url, part, silencioso)
                     if (part.length() == m.size) break
                 } catch (e: ScError) {
@@ -606,6 +632,7 @@ object ScPack {
                 }
             }
         } finally {
+            conexionActual = null
             c.disconnect()
         }
     }
@@ -813,13 +840,24 @@ object ScPack {
             val tmp = File(dest.path + ".sc-tmp")
             dest.parentFile?.mkdirs()
             runCatching {
+                beforeTransfer()
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 15000
                 c.readTimeout = 30000
                 conexionActual = c // Cancelar cuts it
                 try {
                     if (c.responseCode != 200) throw IllegalStateException("HTTP ${c.responseCode}")
-                    c.inputStream.use { inp -> tmp.outputStream().use { inp.copyTo(it, 64 * 1024) } }
+                    c.inputStream.use { input ->
+                        tmp.outputStream().use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                siCancelado()
+                                val n = input.read(buffer)
+                                if (n < 0) break
+                                output.write(buffer, 0, n)
+                            }
+                        }
+                    }
                 } finally {
                     conexionActual = null
                     c.disconnect()

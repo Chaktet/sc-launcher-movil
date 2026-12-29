@@ -600,31 +600,45 @@ if (EXTRAS) {
 
   const interrupt = async target => {
     await play()
-    let at = 0
-    for (let i = 0; i < 2400; i++) {
-      await sleep(250)
-      const sample = await ev(`(() => {
-        const byId = id => document.getElementById(id)
-        if (!byId('avisoError').hidden && byId('avisoError').offsetWidth) return -1
-        const pct = parseInt(byId('cargaPct').textContent, 10)
-        const cancel = byId('btnCargaCancelar')
-        if (!byId('pCarga').hidden && !cancel.disabled && !cancel.hidden &&
-            byId('cargaTitulo').textContent.startsWith('Descomprimiendo') && pct >= 25 && pct < 95) {
-          const bar = getComputedStyle(byId('cargaPista'))
-          const inner = parseFloat(bar.width) - parseFloat(bar.paddingLeft) - parseFloat(bar.paddingRight)
-          const shown = parseFloat(getComputedStyle(byId('cargaRelleno')).width) * 100 / inner
-          cancel.click()
-          return { pct, shown }
-        }
-        return 0
-      })()`)
-      at = sample?.pct ?? sample
-      if (at > 0) {
-        comprueba(Number.isFinite(sample.shown) && Math.abs(sample.shown - at) < 0.15,
-          'extraction bar matches its label on ' + target + ' (' + sample.shown + '% vs ' + at + '%)')
+    // Observe the rendered WebView itself. A cached extraction can cross the
+    // cancellation window between two remote debugger round trips.
+    const sample = await ev(`new Promise(resolve => {
+      const byId = id => document.getElementById(id)
+      const panel = byId('pCarga')
+      const cancel = byId('btnCargaCancelar')
+      const positions = []
+      const start = Date.now()
+      const observer = new MutationObserver(inspect)
+      const timer = setInterval(inspect, 500)
+      function finish(result) {
+        observer.disconnect()
+        clearInterval(timer)
+        resolve({ ...result, positions })
       }
-      if (at) break
-      if (i > 24 && !await visible('#pCarga')) break
+      function inspect() {
+        const elapsed = Date.now() - start
+        if ((!byId('avisoError').hidden && byId('avisoError').offsetWidth) ||
+            elapsed > 600000 || (elapsed > 6250 && panel.hidden)) return finish({ pct: 0 })
+        if (panel.hidden || cancel.disabled || cancel.hidden ||
+            !byId('cargaTitulo').textContent.startsWith('Descomprimiendo')) return
+        const pct = parseInt(byId('cargaPct').textContent, 10)
+        if (!Number.isFinite(pct)) return
+        if (positions[positions.length - 1] !== pct && positions.length < 120) positions.push(pct)
+        if (pct < 25 || pct >= 95) return
+        const bar = getComputedStyle(byId('cargaPista'))
+        const inner = parseFloat(bar.width) - parseFloat(bar.paddingLeft) - parseFloat(bar.paddingRight)
+        const shown = parseFloat(getComputedStyle(byId('cargaRelleno')).width) * 100 / inner
+        finish({ pct, shown })
+        cancel.click()
+      }
+      observer.observe(panel, { subtree: true, childList: true, characterData: true, attributes: true })
+      inspect()
+    })`)
+    const at = sample.pct
+    informe.push('INFO extraction percentages before cancellation on ' + target + ': ' + sample.positions.join(','))
+    if (at > 0) {
+      comprueba(Number.isFinite(sample.shown) && Math.abs(sample.shown - at) < 0.15,
+        'extraction bar matches its label on ' + target + ' (' + sample.shown + '% vs ' + at + '%)')
     }
     let cancelled = false
     if (at > 0) {

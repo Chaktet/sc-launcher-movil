@@ -45,6 +45,12 @@ public class ModpackInstallTask<T> extends Task<Void> {
     }
     // files handled so far / files in the overrides, read by the launcher UI while this long local step runs
     private volatile long filesDone = 0, filesTotal = 0;
+    private volatile Runnable fileProgressListener;
+
+    /** Optional, per installation. Called on the worker at the existing filename cadence. */
+    public void setFileProgressListener(Runnable listener) {
+        this.fileProgressListener = listener;
+    }
 
     /**
      * Constructor
@@ -110,6 +116,8 @@ public class ModpackInstallTask<T> extends Task<Void> {
                             nextMessage[0] = now + 200_000_000L;
                             updateMessage(entryPath);
                             updateProgress((finishedDirectories + 1.0 * done / total) / subDirectoryCount);
+                            Runnable listener = fileProgressListener;
+                            if (listener != null) listener.run();
                         }
                     })
                     .setFilter((zipEntry, isDirectory, destPath, entryPath) -> {

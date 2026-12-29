@@ -719,10 +719,24 @@ object ScPack {
             val detail = if (total - finished in 1..50 && speed.get() > 0) "Descargando los últimos archivos$mbs" else "$finished / $total pasos$mbs"
             ui(texto, (finished * 100 / total).coerceAtMost(99), detail)
         }
+        fun detach(task: Task<*>) {
+            if (task is com.tungsten.fclcore.mod.ModpackInstallTask<*>) {
+                task.setFileProgressListener(null)
+                local.compareAndSet(task, null)
+            }
+        }
         executor = task.executor(object : TaskListener() {
             override fun onRunning(task: Task<*>) {
                 inicio[task] = System.currentTimeMillis()
-                if (task is com.tungsten.fclcore.mod.ModpackInstallTask<*>) { local.set(task); paint(true) }
+                if (task is com.tungsten.fclcore.mod.ModpackInstallTask<*>) {
+                    local.set(task)
+                    // A cache hit may unpack thousands of files between network ticks.
+                    // Use the same bounded renderer as downloads and task completions.
+                    task.setFileProgressListener {
+                        if (local.get() === task) runCatching { paint() }
+                    }
+                    paint(true)
+                }
             }
 
             override fun onFinished(task: Task<*>) {
@@ -731,14 +745,14 @@ object ScPack {
                     val ms = System.currentTimeMillis() - t0
                     if (ms > 2000) Logging.LOG.log(Level.INFO, "SC pack: step ${task.javaClass.simpleName} took $ms ms")
                 }
-                if (local.get() === task) local.set(null)
+                detach(task)
                 completed.incrementAndGet()
                 paint()
             }
 
             override fun onFailed(task: Task<*>, throwable: Throwable) {
                 inicio.remove(task)
-                if (local.get() === task) local.set(null)
+                detach(task)
                 // the first step that broke: FCL's final error is a bare ModpackCompletionException (0.1.20 SC-40s, 28-10)
                 primerFallo.compareAndSet(null, task to throwable)
             }
@@ -782,8 +796,9 @@ object ScPack {
             siCancelado()
         } finally {
             tareaActual = null
-            // Also release the handler if start() fails or the waiting thread is interrupted.
+            // Also release the handlers if start() fails or the waiting thread is interrupted.
             progress.close()
+            local.getAndSet(null)?.setFileProgressListener(null)
         }
         if (!ok) {
             Logging.LOG.log(Level.WARNING, "SC pack: install/update failed", error)

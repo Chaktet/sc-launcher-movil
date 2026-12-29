@@ -101,6 +101,7 @@
   // Not enough memory for the chosen modpack: warned once per app start before playing (ScMemoria)
   let avisoMemoriaVisto = false
   $('btnJugar').onclick = () => {
+    if (!$('zonaProgreso').hidden || !$('pCarga').hidden) return
     estado = leerEstado()
     const aviso = ((estado.ram || {}).pack || {}).aviso
     if (!aviso || avisoMemoriaVisto) return SC.jugar()
@@ -113,8 +114,11 @@
       dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', () => SC.jugar())
     }
   }
+  function repair() {
+    if ($('zonaProgreso').hidden && $('pCarga').hidden) SC.reparar()
+  }
   $('btnReparar').onclick = () => dialogo('Reparar archivos', 'Se comprobarán todos los archivos del juego y se volverán a descargar los que estén mal. Tus ajustes y controles no se tocan.',
-    'Cancelar', 'Reparar', () => SC.reparar())
+    'Cancelar', 'Reparar', repair)
   $('btnReintentar').onclick = () => { $('avisoError').hidden = true; SC.jugar() }
   // Support zip (Felix 28-10): logs, crash reports and phone data in one file the player sends us through the
   // share menu (Discord ticket, WhatsApp); the app removes tokens before zipping (ScSoporte)
@@ -137,7 +141,7 @@
     document.querySelectorAll('#ajustesRejilla .ajCol').forEach((column) => {
       let visible = false
       column.querySelectorAll('[data-tags]').forEach((group) => {
-        const tags = normaliza(group.dataset.tags)
+        const tags = normaliza(group.dataset.tags + ' ' + group.textContent).replace(/\s+/g, ' ')
         group.hidden = !keys.every((key) => tags.includes(key))
         if (!group.hidden) visible = true
       })
@@ -245,15 +249,24 @@
   window.addEventListener('focus', () => { if (!$('velo').hidden && !$('extras').hidden) pintarExtras() })
 
   // ---- Dialog ----
+  let confirmingRepair = false
+  let pendingUpdate = null
+  function showPendingUpdate() {
+    if (!pendingUpdate || !$('velo').hidden || !$('pCarga').hidden) return
+    const prompt = pendingUpdate
+    pendingUpdate = null
+    dialogo(...prompt)
+  }
   function dialogo(titulo, texto, no, si, alSi, alNo) {
+    confirmingRepair = alSi === repair
     $('dialogo').classList.remove('conExtras')
     $('extras').hidden = true
     $('dlgTitulo').textContent = titulo; $('dlgTexto').textContent = texto
     $('dlgNo').textContent = no; $('dlgSi').textContent = si
     $('dlgNo').hidden = !no
     $('velo').hidden = false
-    $('dlgNo').onclick = () => { $('velo').hidden = true; if (alNo) alNo() }
-    $('dlgSi').onclick = () => { $('velo').hidden = true; if (alSi) alSi() }
+    $('dlgNo').onclick = () => { $('velo').hidden = true; if (alNo) alNo(); showPendingUpdate() }
+    $('dlgSi').onclick = () => { $('velo').hidden = true; if (alSi) alSi(); showPendingUpdate() }
   }
 
   // ---- Server data (same files the desktop launcher reads) ----
@@ -360,13 +373,17 @@
     window.dispatchEvent(new Event('sc-layout'))
   }
   $('btnDetalles').onclick = () => detalles($('pCarga').classList.contains('compact'))
+  function lockNavigation() {
+    const busy = !$('pCarga').hidden || !$('zonaProgreso').hidden
+    if (busy && confirmingRepair) $('velo').hidden = true
+    $('zonaJugar').hidden = busy
+    document.querySelectorAll('#pestanas button, .top button, .note, #btnReparar').forEach((b) => { b.disabled = busy })
+  }
   function modoCarga(on) {
     document.body.classList.toggle('cargando', on)
     $('pCarga').hidden = !on
-    $('zonaJugar').hidden = on
-    $('zonaProgreso').hidden = true
+    lockNavigation()
     $('avisoError').hidden = true
-    document.querySelectorAll('#pestanas button, .top button, .note').forEach((b) => { b.disabled = on })
     detalles(false)
     pestana('jugar')
     if (!on) carga.paso = -1
@@ -451,11 +468,16 @@
     respuesta(id, ok, texto) { const p = pendientes.get(String(id)); if (!p) return; pendientes.delete(String(id)); ok ? p.ok(texto) : p.mal(new Error(texto)) },
     refrescar() { pintarCuenta() },
     // Progress of the modpack / game preparation (phase 3). pct < 0 = indeterminate.
-    progreso(texto, pct, detalle) {
+    progreso(texto, pct, detalle, source) {
       // the app's own update keeps the small card; the modpack steps of JUGAR and «Reparar» use the loading screen
-      if (/^Descargando SC Launcher/.test(texto || '')) {
+      if (source === 'apk') {
         if (!$('pCarga').hidden) return
-        $('zonaJugar').hidden = true; $('zonaProgreso').hidden = false; $('avisoError').hidden = true
+        if ($('zonaProgreso').hidden) {
+          $('zonaProgreso').hidden = false
+          $('avisoError').hidden = true
+          lockNavigation()
+          if ($('pCierre').hidden) pestana('jugar')
+        }
         $('progTexto').textContent = texto || ''
         $('progDetalle').textContent = detalle || ''
         const known = Number.isFinite(pct) && pct >= 0
@@ -465,6 +487,7 @@
         $('progPct').textContent = value
         return
       }
+      if (!$('zonaProgreso').hidden) return
       const t = (texto || '').replace(/…$/, '')
       const comprobando = /^Comprobando el modpack/.test(t)
       // unpacking runs on the phone itself: no download to stall, and its file count is what moves
@@ -473,7 +496,19 @@
         pct: pct < 0 ? null : pct, cuenta: detalle || '', bps: 0, descarga: !comprobando && !local, cancelable: !comprobando,
         sinRitmo: /pasos|últimos archivos/.test(detalle || '') })
     },
-    listo() { modoCarga(false); pintarCuenta() },
+    listo(source) {
+      if (source === 'apk') {
+        if ($('zonaProgreso').hidden) return
+        $('zonaProgreso').hidden = true
+        lockNavigation()
+      } else {
+        if ($('pCarga').hidden && !$('zonaProgreso').hidden) return
+        modoCarga(false)
+        pintarCuenta()
+        // The pack may enqueue a repair result right after completion.
+        if (pendingUpdate) requestAnimationFrame(showPendingUpdate)
+      }
+    },
     // FCL's launch steps (ScCarga): real stage, counts, speed and time left measured on this phone
     carga(j) {
       const paso = PASOS_FCL[j.etapa] != null ? PASOS_FCL[j.etapa] : 1
@@ -492,10 +527,20 @@
       this.listo()
       if (otraVez) setTimeout(() => $('btnJugar').click(), 300)
     },
-    error(titulo, texto) { this.listo(); $('errTitulo').textContent = titulo; $('errTexto').textContent = texto || ''; $('avisoError').hidden = false },
-    dialogo(titulo, texto, no, si, accion) { dialogo(titulo, texto, no, si, accion ? () => SC.accion(accion) : null) },
+    error(titulo, texto, source) {
+      if (source === 'apk' ? !$('pCarga').hidden : !$('zonaProgreso').hidden) return
+      this.listo(source)
+      $('errTitulo').textContent = titulo
+      $('errTexto').textContent = texto || ''
+      $('avisoError').hidden = false
+    },
+    dialogo(titulo, texto, no, si, accion) {
+      const prompt = [titulo, texto, no, si, accion ? () => SC.accion(accion) : null]
+      if (accion === 'actualizarApp' && !$('pCarga').hidden) pendingUpdate = prompt
+      else dialogo(...prompt)
+    },
     atras() { // Android back button: close dialog / go back inside our screens; returns true if handled
-      if (!$('velo').hidden) { $('velo').hidden = true; return true }
+      if (!$('velo').hidden) { $('velo').hidden = true; showPendingUpdate(); return true }
       if (!$('vNoPremium').hidden) { $('npCancelar').click(); return true }
       if (!$('vCuenta').hidden && estado.cuenta) { mostrar('vInicio'); return true }
       if (!$('pCarga').hidden) {

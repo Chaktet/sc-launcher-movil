@@ -21,7 +21,7 @@ import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import java.util.logging.Level
 
 /**
@@ -88,19 +88,34 @@ object ScAppUpdate {
     @Volatile private var fallida = -1L
     fun fallo(): Boolean = pending?.versionCode == fallida
 
-    private val busy = AtomicBoolean(false)
+    // A repair has to publish its ScPackWork reservation before an automatic Wi-Fi
+    // update can start. Reserve only the handoff here; ScPack owns the work after it.
+    private enum class Operation { REPAIR, APK }
+    private val operation = AtomicReference<Operation?>(null)
+
+    fun startRepair(activity: MainActivity) {
+        if (!operation.compareAndSet(null, Operation.REPAIR)) return
+        try {
+            ScPack.playWhenReady(activity, forceRepair = true)
+        } finally {
+            operation.set(null)
+        }
+    }
+
     private const val MAX_APK = 300L * 1024 * 1024
 
     /** Background thread. Downloads the pending APK (with progress in our page) and opens Android's installer. */
     fun downloadAndInstall(activity: MainActivity) {
         val p = pending ?: return
-        if (!busy.compareAndSet(false, true)) {
+        if (!operation.compareAndSet(null, Operation.APK)) {
+            if (operation.get() != Operation.APK) return
             // one download/install at a time; a second «Actualizar» used to do nothing visible (helper report 01-12)
             ScUi.js("scApp.dialogo('Actualización en marcha', 'La nueva versión ya se está preparando. Espera unos segundos: Android te pedirá instalarla.', '', 'Entendido', null)")
             return
         }
-        val titulo = "Descargando SC Launcher ${p.versionName}"
         try {
+            if (ScPack.changingSettingsLocked()) return
+            val titulo = "Descargando SC Launcher ${p.versionName}"
             // checking a cached 100 MB APK and handing it to Android take seconds: say so instead of a still screen
             progress(titulo, -1, "Comprobando la nueva versión…")
             if (p.size <= 0 || p.size > MAX_APK) throw ScError("No se pudo actualizar", "La nueva versión anunciada no es válida.")
@@ -152,16 +167,16 @@ object ScAppUpdate {
             progress(titulo, 100, "Abriendo el instalador de Android…")
             // on this background thread: the session copy (~100 MB) used to run on the UI thread and froze the screen
             openInstaller(activity, apk)
-            ScUi.js("scApp.listo()")
+            ScUi.js("scApp.listo('apk')")
         } catch (e: ScError) {
             fallida = p.versionCode
-            ScUi.js("scApp.error(${JSONObject.quote(e.titulo)}, ${JSONObject.quote(e.texto)})")
+            ScUi.js("scApp.error(${JSONObject.quote(e.titulo)}, ${JSONObject.quote(e.texto)}, 'apk')")
         } catch (e: Exception) {
             fallida = p.versionCode
             Logging.LOG.log(Level.WARNING, "SC app update failed", e)
-            ScUi.js("scApp.error('No se pudo actualizar la app', 'Revisa tu conexión y vuelve a intentarlo.')")
+            ScUi.js("scApp.error('No se pudo actualizar la app', 'Revisa tu conexión y vuelve a intentarlo.', 'apk')")
         } finally {
-            busy.set(false)
+            operation.set(null)
         }
     }
 
@@ -269,7 +284,7 @@ object ScAppUpdate {
                 )
             }.onFailure {
                 Logging.LOG.log(Level.WARNING, "SC app update: installer screen failed", it)
-                ScUi.js("scApp.error('No se pudo abrir el instalador', 'Descarga la app desde servidorcobblemon.es e instálala encima: no pierdes nada.')")
+                ScUi.js("scApp.error('No se pudo abrir el instalador', 'Descarga la app desde servidorcobblemon.es e instálala encima: no pierdes nada.', 'apk')")
             }
         }
     }
@@ -329,7 +344,7 @@ object ScAppUpdate {
     }
 
     private fun progress(texto: String, pct: Int, detalle: String) =
-        ScUi.js("scApp.progreso(${JSONObject.quote(texto)}, $pct, ${JSONObject.quote(detalle)})")
+        ScUi.js("scApp.progreso(${JSONObject.quote(texto)}, $pct, ${JSONObject.quote(detalle)}, 'apk')")
 
     private fun httpText(url: String): String {
         val c = URL(url).openConnection() as HttpURLConnection
@@ -393,7 +408,7 @@ class ScResultadoInstalacion : android.app.Activity() {
                 Logging.LOG.log(Level.WARNING, "SC app update: install failed: $msg")
                 // cancelled by the player is not an error worth a dialog
                 if (i.getIntExtra(PackageInstaller.EXTRA_STATUS, 0) != PackageInstaller.STATUS_FAILURE_ABORTED)
-                    ScUi.js("scApp.error('No se pudo actualizar la app', 'Android no pudo instalar la nueva versión. Vuelve a intentarlo.')")
+                    ScUi.js("scApp.error('No se pudo actualizar la app', 'Android no pudo instalar la nueva versión. Vuelve a intentarlo.', 'apk')")
             }
         }
         finish()

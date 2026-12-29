@@ -193,7 +193,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
     /** Checks every modpack file against its hash and downloads again the broken ones. */
     @JavascriptInterface
     fun reparar() {
-        ScPack.playWhenReady(activity, forceRepair = true)
+        ScAppUpdate.startRepair(activity)
     }
 
     @JavascriptInterface

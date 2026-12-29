@@ -3,7 +3,36 @@
 Asked 2026-12-03 (players via Felix: «¿pueden añadir y quitar mods desde el launcher del móvil, excepto los
 obligatorios?»). Felix chose a **curated catalogue**, not free .jar uploads.
 
-## Why not free uploads
+## Implementation in 0.1.33
+
+**Ajustes → Extras** uses a fixed catalog in `ScExtras.kt`. The choices are stored per
+profile. The launcher checks the installed mod IDs, including provided IDs, before adding any
+extra to the arguments for that launch. A bundled mod takes precedence. Disabled extras are
+absent from those arguments. A private download cache allows a player to enable them again.
+
+| Pack | Included | Available on request |
+| --- | --- | --- |
+| SuperLite | None of the four | Voice, emotes, minimap, world map |
+| Lite | Voice and emotes | Minimap and world map |
+| PRO | All four | None of the four |
+
+The SuperLite r5 archive carries a small index for the emote library. `ScEmotes.kt` checks
+its optional ZIP and individual files before installing missing assets. It reuses bundled
+emotes from earlier versions or another profile and keeps local edits. Legacy archives
+without an index already include the assets.
+
+Enabling voice does not prompt for microphone permission. Players may grant it separately
+to talk. The optional touch shortcuts use the default layout and leave custom controls in
+place. After two failures with the same set of extras, the next launch can omit them while
+preserving the player's choices. A failed fetch leaves the base game available.
+
+The emulator exercises the actual settings, permissions, profile changes, interrupted
+extraction and restart path. It can verify loading, file identity and button placement.
+Audio input quality, sustained heat and the feel of the touch controls require real hardware.
+
+## Original proposal
+
+### Why not free uploads
 - A mod that adds blocks/items/entities changes the registries → «Network Protocol Error» on join.
 - Cheats (x-ray, ESP, auto-clickers) and crashes would be reported to us as app bugs.
 - `ScPack` wipes `mods/` on a from-scratch reinstall (`ScPack.kt` ~242 and ~262), so hand-added jars get lost anyway.

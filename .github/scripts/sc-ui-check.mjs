@@ -646,22 +646,8 @@ const leeLog = () => adb('sh', '-c', `"tail -c 200000 '${run}/logs/latest.log' 2
 await sleep(60000)
 let caida = logcat().match(/Incompatible mods found|Mod discovery failed|Error analyzing \[[^\]]*\]|OpenJDK exited with code : \d+/g)
 comprueba(!caida, `the game is still running 60 s after JUGAR (Fabric found the mods)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
-// Phase 0 of docs/PLAN-ARRANQUE-RAPIDO.md (0.1.25): every start phase writes the SC-47 query it would send to fcl.log.
-// A fast start can reach the first frame before this check. Its time must agree with the recorded milestone.
-{
-  const lineas = adb('sh', '-c', `"grep -h 'SC arranque:' /sdcard/SCLauncher/log/fcl.log* 2>/dev/null || true"`)
-  writeFileSync('evidence/arranque-sc47.txt', lineas + '\n')
-  const phases = lineas.trim().split('\n').filter(l => l.includes('c=SC-47')).map(l => l.replace(/.*SC arranque: /, '').trim())
-  const ultima = phases.at(-1) || ''
-  const frame = phases.find(l => l.startsWith('fotograma '))
-  const frameTime = frame && new URLSearchParams(frame.slice('fotograma '.length)).get('d')
-  const seconds = Number(frameTime)
-  const step = seconds < 60 ? 5 : seconds < 300 ? 20 : 60
-  const validFrame = !frame || (/^\d+$/.test(frameTime) && seconds <= 900 && seconds % step === 0)
-  const tiene = (k, re) => new RegExp('[?&]' + k + '=' + re + '(&|$)').test('?' + ultima.replace(/^[a-z]+ /, ''))
-  comprueba(tiene('c', 'SC-47') && tiene('l', '\\d+') && tiene('s', '\\d+') && tiene('k', '(\\d+|x)') && validFrame && tiene('d', frame ? frameTime : 'x') && tiene('n', '\\d')
-    && tiene('f', '[01]') && tiene('t', '\\d+') && tiene('g', '[a-z]+'), `SC-47 carries the start phases (${ultima.slice(0, 220) || 'no «SC arranque:» line in fcl.log'})`)
-}
+const startupSample = () => adb('sh', '-c', `"grep -h 'SC arranque:' /sdcard/SCLauncher/log/fcl.log* 2>/dev/null || true"`)
+const firstStartSample = startupSample()
 // With a test modpack: its client mods did their start-up work (sc-memoria-cliente 1.7.0 starts Showdown off the main
 // thread; sc-menus-cliente 1.8.2 ends a clean screens pass and leaves the quick-check stamp for the next start)
 if (PACK_PRUEBA && !caida) {
@@ -691,6 +677,31 @@ for (let m = 1; m <= minutos && !caida; m++) {
   writeFileSync('evidence/juego-tiempos.txt', tiempos.join('\n') + '\n')
   if (m < minutos) await sleep(60000)
   caida = logcat().match(/OpenJDK exited with code : \d+|Incompatible mods found|Mod discovery failed|Mixin apply failed|crashed!/g)
+}
+// The screen digest is often ready after the 60 s process check. Keep the first
+// sample and validate a complete SC-47 snapshot after the actual loading window.
+// The quick run has no observation window, so give its screen sync a bounded wait.
+{
+  let lineas = firstStartSample
+  for (let attempt = 0; !caida; attempt++) {
+    const current = startupSample()
+    if (current) lineas = current
+    const last = lineas.trim().split('\n').filter(l => l.includes('c=SC-47')).at(-1) || ''
+    if ((/[?&]s=\d+(&|$)/.test(last) && /[?&]l=\d+(&|$)/.test(last)) ||
+        EXTRAS || COMPLETA || attempt >= 30) break
+    await sleep(5000)
+  }
+  writeFileSync('evidence/arranque-sc47.txt', lineas + '\n')
+  const phases = lineas.trim().split('\n').filter(l => l.includes('c=SC-47')).map(l => l.replace(/.*SC arranque: /, '').trim())
+  const ultima = phases.at(-1) || ''
+  const frame = phases.find(l => l.startsWith('fotograma '))
+  const frameTime = frame && new URLSearchParams(frame.slice('fotograma '.length)).get('d')
+  const seconds = Number(frameTime)
+  const step = seconds < 60 ? 5 : seconds < 300 ? 20 : 60
+  const validFrame = !frame || (/^\d+$/.test(frameTime) && seconds <= 900 && seconds % step === 0)
+  const tiene = (k, re) => new RegExp('[?&]' + k + '=' + re + '(&|$)').test('?' + ultima.replace(/^[a-z]+ /, ''))
+  comprueba(tiene('c', 'SC-47') && tiene('l', '\\d+') && tiene('s', '\\d+') && tiene('k', '(\\d+|x)') && validFrame && tiene('d', frame ? frameTime : 'x') && tiene('n', '\\d')
+    && tiene('f', '[01]') && tiene('t', '\\d+') && tiene('g', '[a-z]+'), `SC-47 carries the start phases (${ultima.slice(0, 220) || 'no «SC arranque:» line in fcl.log'})`)
 }
 if (COMPLETA) comprueba(!caida, `Móvil PRO keeps running on Android while it loads (no mod crashed)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
 // Read one snapshot for all assertions. Android grep and separate calls can lose a long

@@ -89,9 +89,16 @@ object ScExtras {
     private fun jar(c: Context, e: Extra, cancelled: () -> Unit, connection: (HttpURLConnection?) -> Unit): File {
         val dir = File(c.filesDir, "sc-extras").apply { mkdirs() }
         val file = File(dir, e.endpoint.substringAfterLast('/'))
-        if (verified(file, e)) return file
-        val tmp = File(dir, file.name + ".part")
-        val request = URL("https://cdn.modrinth.com/data/" + e.endpoint).openConnection() as HttpURLConnection
+        return obtain(file, URL("https://cdn.modrinth.com/data/" + e.endpoint), e.size, cancelled, connection) {
+            verified(it, e)
+        }
+    }
+
+    internal fun obtain(file: File, url: URL, size: Long, cancelled: () -> Unit,
+                        connection: (HttpURLConnection?) -> Unit, verified: (File) -> Boolean): File {
+        if (verified(file)) return file
+        val tmp = File(file.parentFile, file.name + ".part")
+        val request = url.openConnection() as HttpURLConnection
         try {
             connection(request)
             request.instanceFollowRedirects = false
@@ -107,12 +114,12 @@ object ScExtras {
                         val n = input.read(buf)
                         if (n < 0) break
                         bytes += n
-                        if (bytes > e.size) throw IOException("Extra too large")
+                        if (bytes > size) throw IOException("Extra too large")
                         out.write(buf, 0, n)
                     }
                 }
             }
-            if (!verified(tmp, e) || !tmp.renameTo(file)) throw IOException("Bad extra")
+            if (!verified(tmp) || !tmp.renameTo(file)) throw IOException("Bad extra")
             return file
         } finally {
             connection(null)
@@ -171,7 +178,10 @@ object ScExtras {
             cancelled()
             if (extra.id in ids) continue
             try {
-                mods[extra.id] = jar(c, extra, cancelled, connection)
+                val file = jar(c, extra, cancelled, connection)
+                if (extra.id == "emotecraft" && p == ScPack.PROFILE_LITE)
+                    ScEmotes.prepare(c, dir, version, cancelled, connection)
+                mods[extra.id] = file
             } catch (e: Exception) {
                 cancelled()
                 ScAuto.ponerNota(c, "No se pudo cargar un extra. Puedes reintentarlo en Ajustes.")

@@ -239,11 +239,11 @@ object ScPack {
             val runDir = repo.getRunDirectory(INSTANCE)
             val mrpack = download(manifest, runDir)
             val configuration = repo.getModpackConfiguration(INSTANCE)
-            val update = hasInstance && configuration.isFile
+            val previous = if (configuration.isFile) ScInstallFiles.installed(configuration) else null
+            val update = hasInstance && previous != null
             val reuseRuntime = installed != null && update && runCatching {
                 !profile.getVersionSetting(INSTANCE).isNotCheckGame &&
-                    repo.getVersionJar(repo.getVersion(INSTANCE)).length() > 0L &&
-                    ModpackHelper.readModpackConfiguration(configuration).manifest != null
+                    repo.getVersionJar(repo.getVersion(INSTANCE)).length() > 0L
             }.getOrDefault(false)
             // A version-only publication with the identical SHA-256 needs no extraction.
             // Verification still repairs missing/corrupted mods and resource packs.
@@ -251,6 +251,7 @@ object ScPack {
                 verifyFiles(mrpack, runDir)
                 pantallasRevisionCompleta(runDir)
                 siCancelado()
+                if (perfil == PROFILE_LITE) ScEmotes.remember(activity, mrpack, manifest.version)
                 check(prefs.edit().putString(KEY_VERSION, manifest.version).commit())
                 Logging.LOG.log(Level.INFO, "SC pack: identical archive verified")
                 antesDeJugar(activity, repo, manifest)
@@ -267,16 +268,25 @@ object ScPack {
             var complete = false
             try {
                 siCancelado()
+                val resuming = installed == null && options.files.pending
+                val moveOldMods = hasInstance && !update && !resuming
+                options.files.begin(previous, mrpack, resuming, moveOldMods)
+                siCancelado()
                 protectedRepo = repo
                 // From here the instance is half one pack, half the other until this finishes: forget what was installed,
                 // so a failure (or going back to the old profile) installs again instead of launching a mix
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                     .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).remove(KEY_ARCHIVE).commit())
-                // A first install cut short (app closed while it downloaded) leaves the instance without modpack.cfg, and
-                // FCL's update needs it («No se pudo preparar el juego · …/modpack.cfg», seen 27-10): install it from
-                // scratch over the folder instead, with a clean mods/ so nothing of the half install stays
+                // If the previous catalog is missing, install over the folder. A tracked retry
+                // keeps unrelated personal files in place, even when modpack.cfg was truncated.
+                if (configuration.exists() && previous == null) {
+                    // A process can die in the middle of FCL's non-atomic configuration write.
+                    val damaged = File(configuration.parentFile, "sc-backup-" + java.util.UUID.randomUUID() + ".cfg")
+                    if (!configuration.isFile || !configuration.renameTo(damaged))
+                        throw ScError("No se pudo guardar", "No pudimos guardar la configuración incompleta.")
+                }
                 if (hasInstance && !update) {
-                    preserveMods(runDir)
+                    if (moveOldMods) preserveMods(runDir)
                     // FCL refuses to install over a version that has no modpack.cfg («Version … already exists», CI 27-10):
                     // its version file goes too, so it installs as new; options.txt and the rest of the folder stay
                     repo.getVersionJson(INSTANCE).delete()
@@ -296,7 +306,7 @@ object ScPack {
                             // the pack is installed again from scratch over the folder, the way a first install does
                             Logging.LOG.log(Level.WARNING, "SC pack: update failed, installing from scratch")
                             ui("Reinstalando el modpack desde cero…", -1)
-                            preserveMods(runDir)
+                            // Managed names survive the retry, so unrelated personal jars can stay in place.
                         } else {
                             // A download cut mid-install (SC-40 ModpackCompletionException, 0.1.20, 28-10: one player retried
                             // six times by hand) is retried by itself after a pause; the mods already downloaded stay in
@@ -316,6 +326,9 @@ object ScPack {
                     }
                 }
                 verifyFiles(mrpack, runDir)
+                siCancelado()
+                options.files.reconcile()
+                if (perfil == PROFILE_LITE) ScEmotes.remember(activity, mrpack, manifest.version)
                 pantallasRevisionCompleta(runDir)
                 playerOptions?.let { mergeOptions(File(runDir, "options.txt"), it, packOptions(mrpack)) }
                 guardarOpcionesDelPack(activity, mrpack)
@@ -334,7 +347,9 @@ object ScPack {
                 if (!complete) options.restore()
             }
         } else if (forceRepair) {
-            verifyFiles(download(manifest), repo.getRunDirectory(INSTANCE))
+            val archive = download(manifest)
+            verifyFiles(archive, repo.getRunDirectory(INSTANCE))
+            if (perfil == PROFILE_LITE) ScEmotes.remember(activity, archive, manifest.version)
             pantallasRevisionCompleta(repo.getRunDirectory(INSTANCE))
         }
         antesDeJugar(activity, repo, manifest)

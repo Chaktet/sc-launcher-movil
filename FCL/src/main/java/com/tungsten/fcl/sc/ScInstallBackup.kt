@@ -32,6 +32,7 @@ internal class ScInstallBackup(c: Context, runDir: File) {
     private val identity = MessageDigest.getInstance("SHA-256").digest(runDir.canonicalPath.toByteArray())
         .joinToString("") { "%02x".format(it) }
     private val snapshot = File(c.filesDir, "sc-options-$identity")
+    val files = ScInstallFiles(runDir, File(c.filesDir, "sc-managed-$identity"))
 
     fun capture(installed: Boolean): File? {
         if (installed) snapshot.delete()
@@ -46,6 +47,7 @@ internal class ScInstallBackup(c: Context, runDir: File) {
     }
 
     fun finish() {
+        files.finish()
         snapshot.delete()
     }
 

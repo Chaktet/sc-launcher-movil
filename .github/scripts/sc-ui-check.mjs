@@ -343,7 +343,7 @@ comprueba(lightExtras.voicechat === 'base' && lightExtras.emotecraft === 'base' 
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
 const real = await (await fetch(PACK_PRUEBA || packManifest(''))).json()
 if (PACK_PRUEBA) {
-  informe.push(`INFO test modpack ${PACK_PRUEBA} (${real.version})`)
+  informe.push(`INFO test modpack ${real.version}`)
   await ev(`SC.debug('debug_manifest_url', ${JSON.stringify(PACK_PRUEBA)})`)
 }
 await play()
@@ -361,6 +361,12 @@ const mods = run ? adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWi
 comprueba(mods.some((m) => m.startsWith('Cobblemon-fabric-')), `instance has the mods (${mods.length} jars, Cobblemon included)`)
 comprueba(run && adb('ls', `'${run}/resourcepacks'`).includes('SC-Pack-Movil.zip'), 'instance has the mobile resource pack')
 comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Modpack Lite ' + real.version.split('-')[0], 'home card shows the installed modpack version')
+
+// A fresh Móvil install ships its own emotes even when optional extras are off.
+const emotesOnDisk = () => adb('sh', '-c', `"cd '${run}/emotes/sc' && sha256sum *"`).split(/\r?\n/).sort()
+const initialEmotes = stagedFamily ? emotesOnDisk() : null
+if (initialEmotes) comprueba(initialEmotes.length > 0 && initialEmotes.some(row => row.endsWith('.emotecraft')),
+  'the fresh Android installation extracted the bundled emote catalog')
 
 // player data must survive an update
 adb('sh', '-c', `"echo sc_ci_option:1 >> '${run}/options.txt'"`)
@@ -507,36 +513,76 @@ comprueba(await esperaPack(pro.version, 20, 'ui-10-pro-otra-vez', 'pro'), 'PRO a
 comprueba((await teclaMapa()) === 'key_gui.xaero_open_map:key.keyboard.n', 'a map key left on M (same as «Pokémon») moves to N')
 }
 
+// Only the isolated debug emulator moves the old catalog aside to simulate a
+// fresh Lite opt-in. Verify the actual installed files after the game starts.
+let stagedEmotes = null
 if (EXTRAS) {
+  const sentinel = run + '/mods/sc-ci-personal.jar.disabled'
   const clean = () => adb('cat', `'${run}/options.txt'`).includes('sc_ci_option:1') &&
-    adb('cat', `'${run}/sc-ci-personal.txt'`) === 'untouched'
-  adb('sh', '-c', `"echo untouched > '${run}/sc-ci-personal.txt'"`)
-  // Cancel a real FCL install after the version marker has been cleared.
-  await elige('lite')
-  for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/1')`)
-  await play()
-  let cancelled = false
-  for (let i = 0; i < 600; i++) {
-    await sleep(1000)
-    if (await visible('#avisoError')) break
-    if ((await packDe()) === '' && await visible('#pCarga') && await visible('#btnCargaCancelar')) {
-      shot('extras-during-fcl')
-      await ev("document.getElementById('btnCargaCancelar').click()")
-      for (let n = 0; n < 60; n++) {
+    adb('cat', `'${run}/sc-ci-personal.txt'`) === 'untouched' && adb('cat', `'${sentinel}'`) === 'untouched'
+  adb('sh', '-c', `"echo untouched > '${run}/sc-ci-personal.txt'; echo untouched > '${sentinel}'"`)
+
+  const interrupt = async target => {
+    await play()
+    let at = 0
+    for (let i = 0; i < 2400; i++) {
+      await sleep(250)
+      at = await ev(`(() => {
+        const byId = id => document.getElementById(id)
+        if (!byId('avisoError').hidden && byId('avisoError').offsetWidth) return -1
+        const pct = parseInt(byId('cargaPct').textContent, 10)
+        const cancel = byId('btnCargaCancelar')
+        if (!byId('pCarga').hidden && !cancel.disabled && !cancel.hidden &&
+            byId('cargaTitulo').textContent.startsWith('Descomprimiendo') && pct >= 25 && pct < 95) {
+          cancel.click()
+          return pct
+        }
+        return 0
+      })()`)
+      if (at) break
+      if (i > 24 && !await visible('#pCarga')) break
+    }
+    let cancelled = false
+    if (at > 0) {
+      shot('extras-during-fcl-' + target)
+      for (let n = 0; n < 100; n++) {
         await sleep(1000)
         if (!await visible('#pCarga')) {
           cancelled = (await packDe()) === '' && !await visible('#avisoError')
           break
         }
       }
-      break
     }
+    const pending = adb('run-as', pkg, 'ls', 'files').split(/\s+/).filter(name => /^sc-managed-[0-9a-f]{64}$/.test(name))
+    comprueba(cancelled && clean() && pending.length === 1,
+      'cancel during extraction of ' + target + ' keeps options, player files and recovery inventory (' + at + '%)')
+    if (!cancelled) throw new Error('Did not interrupt the extraction of ' + target)
   }
-  const preserved = clean()
-  comprueba(cancelled && preserved, 'cancelling a real FCL update preserves options and personal files' +
-    ' (cancelled=' + cancelled + ', files=' + preserved + ')')
+  const verifySet = target => {
+    const cfg = JSON.parse(execFileSync('adb', ['shell', 'cat', "'" + run + "/modpack.cfg'"],
+      { maxBuffer: 32 * 1024 * 1024, timeout: 30000 }).toString())
+    const expected = new Set([...cfg.manifest.files.filter(f => f.env?.client !== 'unsupported'), ...cfg.overrides]
+      .map(f => f.path).filter(path => /^mods\/[^/]+\.jar$|^resourcepacks\/[^/]+\.zip$/i.test(path)))
+    const actual = new Set(['mods', 'resourcepacks'].flatMap(dir =>
+      adb('ls', '-1', "'" + run + '/' + dir + "'").split(/\r?\n/).map(name => dir + '/' + name)
+        .filter(path => /^mods\/[^/]+\.jar$|^resourcepacks\/[^/]+\.zip$/i.test(path))))
+    const extra = [...actual].filter(p => !expected.has(p))
+    const missing = [...expected].filter(p => !actual.has(p))
+    const pending = adb('run-as', pkg, 'ls', 'files').split(/\s+/).some(name => name.startsWith('sc-managed-'))
+    comprueba(expected.size > 0 && !pending && !extra.length && !missing.length,
+      target + ' matches the exact managed mod and pack set (' + actual.size +
+        ' files, extra=' + extra.join(',') + ', missing=' + missing.join(',') + ')')
+  }
+  await elige('lite')
+  for (const id of [...extraKeys, 'touch']) await ev(`SC.ajuste('extras','lite/${id}/1')`)
+  await interrupt('lite')
   let from = 'movil'
   for (const target of ['lite', 'pro', 'movil', 'pro', 'lite', 'movil', 'lite']) {
+    if (from === 'lite' && target === 'movil') {
+      // After the second cancellation, select a different destination.
+      await elige('pro')
+      await interrupt('pro')
+    }
     await elige(target)
     await play()
     const ready = await esperaPack(await liveVersion(target), 18, 'extras-' + from + '-' + target, target)
@@ -547,7 +593,19 @@ if (EXTRAS) {
     comprueba(ready && state.perfilInstalado === target && clean() && duplicates.length === expected,
       `transition ${from} -> ${target} preserves files, bundled count ${duplicates.length}/${expected}`)
     if (!ready) throw new Error('transition failed at ' + target)
+    verifySet(target)
     from = target
+  }
+  const privateNames = () => adb('run-as', pkg, 'ls', 'files').split(/\s+/)
+  if (stagedFamily || privateNames().includes('sc-emotes.json')) {
+    if (run !== '/sdcard/SCLauncher/.minecraft/versions/SC Cobblemon') throw new Error('Unexpected emulator instance')
+    stagedEmotes = emotesOnDisk()
+    if (initialEmotes) comprueba(stagedEmotes.length === initialEmotes.length &&
+      stagedEmotes.every((row, i) => row === initialEmotes[i]), 'all bundled emotes survived the profile changes')
+    const valid = stagedEmotes.length >= 2 && stagedEmotes.every(row => /^[a-f0-9]{64}\s+[A-Za-z0-9][A-Za-z0-9_. -]*\.(emotecraft|png)$/.test(row))
+    if (!valid || !privateNames().includes('sc-emotes.json')) throw new Error('Missing emote catalog or index')
+    adb('mv', `'${run}/emotes/sc'`, `'${run}/sc-ci-previous-emotes'`)
+    comprueba(!privateNames().includes('sc-emotes-ready'), 'Lite keeps the bundled catalog without a premature download')
   }
   await ev("SC.ajuste('bateria','1')")
   const chosen = await extrasOf()
@@ -642,6 +700,12 @@ const logJuego = execFileSync('adb', ['shell', 'cat', "'" + run + "/logs/latest.
 writeFileSync('evidence/juego-latest.log', logJuego + '\n')
 const lc = logcat()
 if (EXTRAS) {
+  if (stagedEmotes) {
+    const installed = emotesOnDisk()
+    const same = installed.length === stagedEmotes.length && installed.every((row, i) => row === stagedEmotes[i])
+    const ready = adb('run-as', pkg, 'ls', 'files').split(/\s+/).includes('sc-emotes-ready')
+    comprueba(ready && same, 'Lite opt-in restores all emote hashes (' + installed.length + ' files)')
+  }
   const loaded = logJuego
   for (const id of extraKeys) {
     const matches = loaded.match(new RegExp('^\\s*- ' + id + ' ', 'mg')) || []

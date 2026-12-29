@@ -90,6 +90,7 @@ public class ModpackInstallTask<T> extends Task<Void> {
         int subDirectoryCount = subDirectories.size();
         int index = 0;
         long[] finishedFiles = {0};
+        long[] nextMessage = {0};
         for (String subDirectory : subDirectories) {
             final int finishedDirectories = index++;
             final long[] subTotal = {0};
@@ -102,15 +103,24 @@ public class ModpackInstallTask<T> extends Task<Void> {
                         subTotal[0] = total;
                         filesTotal = finishedFiles[0] + total;
                         filesDone = finishedFiles[0] + done;
-                        updateMessage(entryPath);
-                        updateProgress((finishedDirectories + 1.0 * done / total) / subDirectoryCount);
+                        // Keep exact counters for the progress screen without posting thousands of
+                        // short-lived filenames to Android's main thread during a single update.
+                        long now = System.nanoTime();
+                        if (done == 1 || done == total || now - nextMessage[0] >= 0) {
+                            nextMessage[0] = now + 200_000_000L;
+                            updateMessage(entryPath);
+                            updateProgress((finishedDirectories + 1.0 * done / total) / subDirectoryCount);
+                        }
                     })
-                    .setFilter((destPath, isDirectory, zipEntry, entryPath) -> {
+                    .setFilter((zipEntry, isDirectory, destPath, entryPath) -> {
                         if (isDirectory) return true;
                         if (!callback.test(entryPath)) return false;
                         entries.add(entryPath);
 
                         if (!files.containsKey(entryPath)) {
+                            // The optional mobile catalog can already be present outside the previous pack.
+                            if (com.tungsten.fcl.sc.ScEmotes.sharedAsset(dest, entryPath) && Files.exists(destPath))
+                                return false;
                             // If old modpack does not have this entry, add this entry or override the file that user added.
                             // A file already holding the same bytes is left alone: rewriting it changes nothing and is
                             // slow on Android shared storage (~10,000 override files in the SC pack, 27-10).
@@ -120,16 +130,14 @@ public class ModpackInstallTask<T> extends Task<Void> {
                         String nextHash = incoming == null ? DigestUtils.digestToString("SHA-1", zipEntry)
                                 : incoming.read(FileUtils.normalizePath(subDirectory), entryPath,
                                         () -> DigestUtils.digestToString("SHA-1", zipEntry));
-                        if (Objects.equals(oldHash, nextHash) || !Files.exists(destPath)) {
-                            // Unchanged between the old and the new modpack: the file on disk is either that same
-                            // content or the user's own edit, and both stay as they are, so it is neither read nor rewritten.
-                            return false;
-                        } else {
-                            // If both old and new modpacks have this entry, and user has modified this file,
-                            // we will not replace it since this modified file is what user expects.
-                            String fileHash = DigestUtils.digestToString("SHA-1", destPath);
-                            return Objects.equals(oldHash, fileHash);
-                        }
+                        // Cache only bytes from the incoming archive. Avoid reading thousands of
+                        // unchanged files on Android shared storage. A missing optional emote may
+                        // need to be restored when returning from a profile without the catalog.
+                        if (Objects.equals(oldHash, nextHash))
+                            return com.tungsten.fcl.sc.ScEmotes.sharedAsset(dest, entryPath) && !Files.exists(destPath);
+                        if (!Files.exists(destPath))
+                            return com.tungsten.fcl.sc.ScEmotes.sharedAsset(dest, entryPath);
+                        return Objects.equals(oldHash, DigestUtils.digestToString("SHA-1", destPath));
                     }).unzip();
             finishedFiles[0] += subTotal[0];
         }
@@ -137,7 +145,8 @@ public class ModpackInstallTask<T> extends Task<Void> {
         // If old modpack have this entry, and new modpack deleted it. Delete this file.
         for (ModpackConfiguration.FileInformation file : overrides) {
             File original = new File(dest, file.getPath());
-            if (!entries.contains(file.getPath()) && original.exists())
+            if (!entries.contains(file.getPath()) && original.exists()
+                    && !com.tungsten.fcl.sc.ScEmotes.sharedAsset(dest, file.getPath()))
                 original.delete();
         }
     }

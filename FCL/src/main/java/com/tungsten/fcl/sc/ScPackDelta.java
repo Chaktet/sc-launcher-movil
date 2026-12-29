@@ -48,6 +48,7 @@ public final class ScPackDelta {
     private static final class Records {
         final int[] offsets, lengths;
         final long[] keys;
+        ScMenuRecord screens;
         int menuIndex = -1, menuHeader, menuSize;
         int uiIndex = -1, uiHeader, uiSize;
         String uiName;
@@ -78,6 +79,11 @@ public final class ScPackDelta {
                 for (int k = p + 8; k < p + 28; k++) key = 31 * key + tail[k];
                 for (int k = p + 46; k < nameEnd; k++) key = 31 * key + tail[k];
                 keys[i] = key;
+                // Only small outer and interface catalogs need the legacy PNG index.
+                if (n <= 16384 && ScMenuRecord.eligible(tail, p + 46, nameEnd)) {
+                    if (screens == null) screens = new ScMenuRecord(n);
+                    screens.index(i, tail, b, p, nameEnd);
+                }
                 int nameSize = nameEnd - p - 46;
                 if (b.getShort(p + 10) == 0 && (b.getShort(p + 8) & 9) == 0
                         && nameSize >= 36 && nameSize <= 80 && tail[p + 46] == 'o'
@@ -148,6 +154,7 @@ public final class ScPackDelta {
                     }
                 }
             }
+            if (screens != null) screens.match(old.screens, old.offsets, reuse, table);
             return reuse;
         }
     }
@@ -217,21 +224,29 @@ public final class ScPackDelta {
                                      OutputStream out, byte[] block, Runnable cancel,
                                      File installedMenu, File installedUi) throws IOException {
         int menu = installedMenu == null ? -1 : next.menuIndex;
-        int ui = installedUi != null && installedUi.getName().equals(next.uiName) ? next.uiIndex : -1;
+        int ui = installedUi != null && (installedUi.getName().equals("Cobblemon Interface Modded v1.9.4.zip")
+                || installedUi.getName().equals("Cobblemon Interface v1.6.0.zip")) ? next.uiIndex : -1;
         for (int i = 0; i < reuse.length;) {
             cancel.run();
             int first = i++;
             int count = next.lengths[first];
+            if (reuse[first] >= 0 && next.screens != null && next.screens.converts(first)) {
+                source.seek(reuse[first]);
+                next.screens.expand(first, source, count, out, block, cancel);
+                continue;
+            }
             if ((first == menu || first == ui) && reuse[first] < 0) {
                 int start = next.offsets[first];
                 int length = first == menu ? next.menuSize : next.uiSize;
                 int header = first == menu ? next.menuHeader : next.uiHeader;
                 File installed = first == menu ? installedMenu : installedUi;
                 if (count - length == header && length <= MAX_NESTED_SIZE
-                        && writeNested(installed, remote, start, header, length, out, block, cancel)) continue;
+                        && writeNested(installed, remote, start, header, length, out, block, cancel,
+                            first == ui && !installed.getName().equals(next.uiName))) continue;
             }
             while (i < reuse.length && i != menu && i != ui
-                    && (reuse[first] < 0 ? reuse[i] < 0 : reuse[i] == reuse[first] + count))
+                    && (reuse[first] < 0 ? reuse[i] < 0 :
+                        (next.screens == null || !next.screens.converts(i)) && reuse[i] == reuse[first] + count))
                 count += next.lengths[i++];
             if (reuse[first] < 0) {
                 remote.read(next.offsets[first], count, out);
@@ -249,7 +264,8 @@ public final class ScPackDelta {
     }
 
     private static boolean writeNested(File file, Source remote, int start, int header, int length,
-                                     OutputStream out, byte[] block, Runnable cancel) throws IOException {
+                                     OutputStream out, byte[] block, Runnable cancel,
+                                     boolean crossProfile) throws IOException {
         boolean started = false;
         try (RandomAccessFile local = new RandomAccessFile(file, "r")) {
             if (local.length() > MAX_NESTED_SIZE) return false;
@@ -263,6 +279,7 @@ public final class ScPackDelta {
             check(length - offset <= 2 * 1024 * 1024);
             byte[] tail = bytes(member, offset, length - offset);
             Records next = new Records(tail, offset);
+            if (crossProfile && (old.screens == null || next.screens == null)) return false;
             int[] reuse = plan(next, old, length, offset);
             cancel.run();
             started = true;

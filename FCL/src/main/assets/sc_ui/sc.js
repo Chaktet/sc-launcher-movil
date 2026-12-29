@@ -69,6 +69,7 @@
       : estado.perfilAuto ? 'Se instala al pulsar JUGAR' : nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR'
     pintarAjustes()
     mostrar('vInicio')
+    syncHarbor()
   }
 
   // ---- Account ----
@@ -106,13 +107,18 @@
     avisoMemoriaVisto = true
     // Perfil is applied synchronously by ScBridge. Keep the choice and launch together.
     if (profile) SC.ajuste('perfil', profile)
+    launch()
+  }
+  function launch() {
+    pendingLaunch = true
+    syncHarbor()
     SC.jugar()
   }
   $('btnJugar').onclick = () => {
     if (!canLaunch()) return
     estado = leerEstado()
     const aviso = ((estado.ram || {}).pack || {}).aviso
-    if (!aviso || avisoMemoriaVisto) return SC.jugar()
+    if (!aviso || avisoMemoriaVisto) return launch()
     if (estado.perfil === 'pro' && estado.ram.auto) {
       dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => acceptMemoryWarning('movil'), acceptMemoryWarning)
     } else if (estado.perfil === 'movil' && estado.ram.auto) {
@@ -129,7 +135,7 @@
   $('btnReintentar').onclick = () => {
     if (!canLaunch()) return
     $('avisoError').hidden = true
-    SC.jugar()
+    launch()
   }
   // Support zip (Felix 28-10): logs, crash reports and phone data in one file the player sends us through the
   // share menu (Discord ticket, WhatsApp); the app removes tokens before zipping (ScSoporte)
@@ -173,10 +179,51 @@
       input.onchange = () => {
         try { localStorage.setItem('scMotion', input.checked ? 'on' : 'off') }
         catch (_) { input.checked = !input.checked; input.disabled = true }
+        syncHarbor()
       }
     } catch (_) { input.disabled = true }
   }
   motionSetting()
+
+  // The native host confirms visibility after page load, on resume and on power changes.
+  // Watch only screen boundaries, never the progress text or the animation itself.
+  const scene = document.querySelector('#vInicio .sc-world')
+  let setHarbor
+  try {
+    if (scene && typeof window.scHarborMotion === 'function') setHarbor = window.scHarborMotion(scene)
+  } catch (_) { /* The controls are independent of the decorative layer. */ }
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)')
+  let foreground = !enApp, powerSaver = false, pendingLaunch = false
+  function syncHarbor() {
+    if (!setHarbor) return
+    const enabled = foreground && !document.hidden && !pendingLaunch && !powerSaver &&
+      !reduced.matches && $('chkMovimiento').checked && !$('chkBateria').checked &&
+      !$('vInicio').hidden && !$('pJugar').hidden && $('pCierre').hidden &&
+      $('velo').hidden && $('avisoError').hidden && canLaunch() && !document.querySelector('.sc-opening')
+    const full = estado.perfil === 'pro' && Number((estado.ram || {}).total) >= 7168 &&
+      navigator.hardwareConcurrency >= 6
+    try {
+      setHarbor(enabled, !full)
+    } catch (_) {
+      setHarbor = null
+      const layer = scene.querySelector('.scBreeze')
+      if (layer) layer.remove()
+    }
+  }
+  const screens = new MutationObserver(syncHarbor)
+  for (const id of ['vInicio', 'pJugar', 'pCierre', 'velo', 'avisoError', 'pCarga', 'zonaProgreso']) {
+    screens.observe($(id), { attributeFilter: ['hidden'] })
+  }
+  if (document.querySelector('.sc-opening')) screens.observe(document.body, { childList: true })
+  reduced.addListener(syncHarbor)
+  document.addEventListener('visibilitychange', syncHarbor)
+  window.addEventListener('storage', (event) => {
+    if (!event.key || event.key === 'scMotion' || event.key === 'winterMotion') {
+      motionSetting()
+      syncHarbor()
+    }
+  })
+
   function pintarAjustes() {
     const r = estado.ram || {}
     const s = $('ramSlider')
@@ -209,6 +256,7 @@
   $('chkBateria').onchange = () => {
     SC.ajuste('bateria', $('chkBateria').checked ? '1' : '0')
     $('chkBateria').checked = !!leerEstado().bateria
+    syncHarbor()
   }
   $('chkEventos').onchange = () => SC.ajuste('eventos', $('chkEventos').checked ? '1' : '0')
   // Switching modpack: installed on the next JUGAR (same instance, so settings, controls and worlds stay)
@@ -486,6 +534,12 @@
   window.scApp = {
     respuesta(id, ok, texto) { const p = pendientes.get(String(id)); if (!p) return; pendientes.delete(String(id)); ok ? p.ok(texto) : p.mal(new Error(texto)) },
     refrescar() { pintarCuenta() },
+    motionWindow(active, saving) {
+      if (!active) pendingLaunch = false
+      foreground = active
+      powerSaver = saving
+      syncHarbor()
+    },
     // Progress of the modpack / game preparation (phase 3). pct < 0 = indeterminate.
     progreso(texto, pct, detalle, source) {
       // the app's own update keeps the small card; the modpack steps of JUGAR and «Reparar» use the loading screen
@@ -516,6 +570,7 @@
         sinRitmo: /pasos|últimos archivos/.test(detalle || '') })
     },
     listo(source) {
+      pendingLaunch = false
       if (source === 'apk') {
         if ($('zonaProgreso').hidden) return
         $('zonaProgreso').hidden = true
@@ -537,13 +592,15 @@
         cuenta: j.total > 0 ? j.hechos.toLocaleString('es-ES') + ' de ' + j.total.toLocaleString('es-ES') + ' archivos' : '',
         bps: j.bps || 0, restante: j.restante, descarga, cancelable: true })
     },
-    cierre(j) { muestraCierre(j) },
+    cierre(j) { pendingLaunch = false; muestraCierre(j) },
     // Cancelar / Reintentar of the pack steps: back to the home screen, or straight into a new try
     cancelado() { this.cargaFin(false) },
     cargaFin(ok) {
       $('btnCargaCancelar').textContent = 'Cancelar'; $('btnCargaCancelar').disabled = false
       const otraVez = carga.reintentar; carga.reintentar = false
       this.listo()
+      pendingLaunch = (ok && foreground && !document.hidden) || otraVez
+      syncHarbor()
       if (otraVez) setTimeout(() => $('btnJugar').click(), 300)
     },
     error(titulo, texto, source) {
@@ -554,6 +611,7 @@
       $('avisoError').hidden = false
     },
     dialogo(titulo, texto, no, si, accion) {
+      pendingLaunch = false
       const prompt = [titulo, texto, no, si, accion ? () => SC.accion(accion) : null]
       if (accion === 'actualizarApp' && !$('pCarga').hidden) pendingUpdate = prompt
       else dialogo(...prompt)

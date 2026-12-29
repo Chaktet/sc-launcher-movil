@@ -82,10 +82,19 @@
   $('lnLicencia').onclick = () => B.abrir('https://github.com/Chaktet/sc-launcher-movil/blob/main/LICENSE')
   $('pieWeb').onclick = () => B.abrir('https://servidorcobblemon.es')
   let inicio = 0
+  let detailKey = null
+  function updateDetail(text, key = text) {
+    const detail = $('bvDetalle')
+    if (detail.textContent !== text) {
+      detail.textContent = text
+      if (detailKey !== key) detail.scrollTop = 0
+    }
+    detailKey = key
+  }
   // Called from Java (ScBienvenida): done/total components, the stage text and the file being unpacked
   window.scBienvenida = {
     esperando () { inicio = 0; $('btnEmpezar').disabled = true; $('btnEmpezar').textContent = 'Preparando…' },
-    permiso () { $('bvEtapa').textContent = 'Android te pedirá permiso para guardar el juego'; $('bvDetalle').textContent = 'Acéptalo y vuelve a la app.' },
+    permiso () { $('bvEtapa').textContent = 'Android te pedirá permiso para guardar el juego'; updateDetail('Acéptalo y vuelve a la app.') },
     progreso (hechos, total, detalle) {
       if (!inicio) inicio = Date.now()
       $('btnEmpezar').disabled = true; $('btnEmpezar').textContent = 'Preparando…'
@@ -102,7 +111,9 @@
         const s = (Date.now() - inicio) / hechos * (total - hechos) / 1000
         t = ' · quedan unos ' + (s >= 90 ? Math.round(s / 60) + ' min' : Math.max(5, Math.round(s / 5) * 5) + ' s')
       }
-      $('bvDetalle').textContent = 'Primera preparación · ' + hechos + ' de ' + total + t + (detalle ? ' · ' + detalle : '')
+      // Keep the reading position when only progress, ETA or a file counter changes.
+      const file = (detalle || '').replace(/\s+\(\d+\/\d+\)$/, '')
+      updateDetail('Primera preparación · ' + hechos + ' de ' + total + t + (detalle ? ' · ' + detalle : ''), 'progress:' + file)
     },
     listo () { $('bvPista').setAttribute('aria-valuenow', '100'); $('bvPista').classList.remove('sinDato'); $('bvRelleno').style.width = '100%'; $('bvPct').textContent = '100 %'; $('bvEtapa').textContent = 'Todo listo para empezar' },
     error (texto) {
@@ -112,7 +123,7 @@
       $('bvRelleno').style.width = '0%'
       $('bvPct').textContent = ''
       $('bvEtapa').textContent = 'No se pudo preparar la app'
-      $('bvDetalle').textContent = texto
+      updateDetail(texto)
       $('btnEmpezar').disabled = false
       $('btnEmpezar').textContent = 'Reintentar'
     }

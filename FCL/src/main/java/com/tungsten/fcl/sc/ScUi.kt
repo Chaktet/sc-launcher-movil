@@ -1,13 +1,22 @@
 package com.tungsten.fcl.sc
 
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ApplicationInfo
 import android.graphics.Color
+import android.os.PowerManager
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import com.tungsten.fcl.activity.MainActivity
 
 /**
@@ -20,6 +29,39 @@ object ScUi {
     private const val START_URL = "file:///android_asset/sc_ui/index.html"
 
     private var webView: WebView? = null
+    private var motion: MotionWindow? = null
+
+    // Pause only the local artwork. WebView timers and the game bridge stay untouched.
+    private class MotionWindow(private val host: MainActivity, private val view: WebView) :
+        BroadcastReceiver(), DefaultLifecycleObserver, ViewTreeObserver.OnWindowFocusChangeListener {
+        private val power = host.getSystemService(PowerManager::class.java)
+        private var resumed = false
+
+        override fun onResume(owner: LifecycleOwner) {
+            resumed = true
+            ContextCompat.registerReceiver(host, this, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
+                ContextCompat.RECEIVER_NOT_EXPORTED)
+            view.viewTreeObserver.addOnWindowFocusChangeListener(this)
+            publish()
+        }
+
+        override fun onPause(owner: LifecycleOwner) {
+            resumed = false
+            view.viewTreeObserver.removeOnWindowFocusChangeListener(this)
+            host.unregisterReceiver(this)
+            publish()
+        }
+
+        override fun onReceive(context: Context, intent: Intent) = publish()
+        override fun onWindowFocusChanged(hasFocus: Boolean) = publish(hasFocus)
+
+        fun publish(focused: Boolean = view.hasWindowFocus()) {
+            if (view !== webView) return
+            val active = resumed && focused && view.isShown
+            val saving = power?.isPowerSaveMode != false
+            view.evaluateJavascript("window.scApp && scApp.motionWindow($active, $saving)", null)
+        }
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     @JvmStatic
@@ -38,7 +80,10 @@ object ScUi {
             mediaPlaybackRequiresUserGesture = true
             textZoom = 100
         }
+        val window = MotionWindow(activity, wv)
         wv.webViewClient = object : WebViewClient() {
+            override fun onPageFinished(view: WebView, url: String) = window.publish()
+
             // The layer only ever shows our own bundled page; links go through SC.abrir() to the browser.
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 !request.url.toString().startsWith("file:///android_asset/sc_ui/")
@@ -53,8 +98,10 @@ object ScUi {
         wv.elevation = 1000f
         wv.translationZ = 1000f
         wv.bringToFront()
-        wv.loadUrl(START_URL)
         webView = wv
+        motion = window
+        activity.lifecycle.addObserver(window)
+        wv.loadUrl(START_URL)
     }
 
     @JvmStatic
@@ -66,12 +113,14 @@ object ScUi {
             visibility = View.VISIBLE
             bringToFront()
             evaluateJavascript("window.scApp && scApp.refrescar()", null)
+            motion?.publish()
         }
     }
 
     @JvmStatic
     fun hide() {
         webView?.visibility = View.GONE
+        motion?.publish()
     }
 
     /** Runs JS in our page (main thread). */
@@ -103,6 +152,7 @@ object ScUi {
     @JvmStatic
     fun detach() {
         ScMicrosoft.cancel()
+        motion = null
         webView?.destroy()
         webView = null
     }

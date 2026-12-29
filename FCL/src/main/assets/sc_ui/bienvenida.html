@@ -25,13 +25,15 @@
   #btnEmpezar:disabled { --bg: #D5DEE4; --fg: #52647A; }
   #pie { height: 46px; }
   #pieWeb { min-height: 42px; }
+  /* Keep the hit target above 44 CSS px even at escala.js minimum scale (0.7). */
+  @media (max-width: 780px), (max-height: 384px) { #btnEmpezar { min-height: 64px; } }
   @media (max-height: 420px) {
     #bvCuerpo { padding-block: 10px 4px; }
     #bvDatos { gap: 4px; }
     #bvPie { padding-top: 4px; margin-top: 4px; }
     #bvDetalle { max-height: 40px; overflow-y: auto; }
   }
-  @media (max-width: 820px) { #bvCuerpo { grid-template-columns: 130px 1fr; } #bvEmblema { width: 96px; height: 96px; } #bvTitulo { font-size: 17px; line-height: 23px; } }
+  @media (max-width: 820px), (max-height: 420px) { #bvCuerpo { grid-template-columns: 130px 1fr; } #bvEmblema { width: 96px; height: 96px; } #bvTitulo { font-size: 17px; line-height: 23px; } }
 </style>
 </head>
 <body>

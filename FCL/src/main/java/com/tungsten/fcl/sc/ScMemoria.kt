@@ -65,11 +65,11 @@ object ScMemoria {
                     "Has puesto $usada MB de memoria y el modpack necesita al menos ${n.minimo} MB para cargar el pack " +
                         "de texturas. Activa «Automática» en Ajustes."
                 perfil == ScPack.PROFILE_PRO ->
-                    "Tu móvil tiene poca memoria para PRO: puede que el juego entre sin las texturas del servidor. " +
-                        "Te recomendamos el modpack Lite en Ajustes."
+                    "Puede que falte memoria para cargar las texturas. Equilibrar el consumo y el detalle " +
+                        "reduce el uso de memoria y conserva los aspectos especiales."
                 perfil == ScPack.PROFILE_LIGHT ->
-                    "Tu móvil tiene poca memoria para el modpack Lite: puede que el juego entre sin las texturas del " +
-                        "servidor. Te recomendamos SuperLite (sin skins de Pokémon) en Ajustes."
+                    "Puede que falte memoria para cargar las texturas. Al ahorrar memoria, los Pokémon " +
+                        "con aspectos especiales se muestran con su aspecto normal."
                 else ->
                     "Tu móvil tiene poca memoria para el modpack: puede que el juego entre sin las texturas del servidor. " +
                         "Cierra las demás apps antes de jugar."
@@ -107,7 +107,7 @@ object ScMemoria {
                     "Activa «Memoria automática» en Ajustes o sube la memoria."
             ScPack.installedProfile(c) != ScPack.PROFILE_LITE -> {
                 "Faltó memoria para cargar las texturas. Cierra otras aplicaciones antes de jugar. " +
-                    "Puedes elegir un modpack más ligero en Ajustes."
+                    "Para ahorrar memoria, desactiva el ajuste automático en Ajustes y elige «Ahorrar memoria»."
             }
             else ->
                 "La última vez el juego se quedó sin memoria y entraste sin las texturas del servidor. " +

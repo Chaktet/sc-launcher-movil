@@ -180,7 +180,9 @@ figcaption { margin-top:6px; line-height:1.35 }
 .ajCol .ajCheck { font-size:14px }
 .ajCol #btnAvanzado { padding:4px 8px }
 .ajCol .ajBotones { align-items:center }
-.ajCol .ajBotones .campo { flex:1.3 1 0; min-width:0 }
+#prioridad { margin-top:6px }
+#selPerfil { display:block; width:100%; font-size:14px; padding-inline:5px; margin:4px 0 }
+#efecto { font-size:14px; color:var(--pk-muted) }
 .ajCol #btnExtras { padding:4px 6px }
 #perfilDetalle { display:block; color:var(--pk-muted); margin:2px 0 6px; font-size:14px }
 #selRender { display:block; margin-top:4px; width:100% }

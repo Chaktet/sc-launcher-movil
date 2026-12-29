@@ -209,17 +209,21 @@
         <p id="sinAjustes" role="status" hidden>Sin resultados. Prueba con «RAM», «voz» o «mapa».</p>
         <div id="ajustesRejilla">
           <div class="ajCol sc2Frame">
-            <div data-tags="perfil mods modpack lite pro automatico rendimiento extras voz emotes mapa minimapa mundo idioma botones microfono">
-              <strong id="perfilNombre"></strong>
+            <div data-tags="ajuste automatico rendimiento prioridad memoria consumo detalle graficos mods extras voz emotes mapa minimapa mundo idioma botones microfono">
+              <strong id="perfilNombre">Rendimiento</strong>
               <span id="perfilDetalle"></span>
-              <div class="ajBotones">
-              <select id="selPerfil" class="campo" aria-label="Modpack">
-                <option value="auto">Automático</option>
-                <option value="lite">SuperLite</option>
-                <option value="movil">Lite</option>
-                <option value="pro">PRO</option>
-              </select>
-              <button id="btnExtras" class="btn" type="button">Extras</button>
+              <div class="ajFila">
+                <label class="ajCheck"><input id="perfilAuto" type="checkbox" checked aria-controls="prioridad"> Ajuste automático</label>
+                <button id="btnExtras" class="btn" type="button">Extras</button>
+              </div>
+              <div id="prioridad" hidden>
+                <label class="ajEtiqueta" for="selPerfil">Prioridad</label>
+                <select id="selPerfil" class="campo" aria-describedby="efecto">
+                  <option value="lite">Ahorrar memoria</option>
+                  <option value="movil">Equilibrar consumo y detalle</option>
+                  <option value="pro">Priorizar los gráficos</option>
+                </select>
+                <p id="efecto"></p>
               </div>
             </div>
             <div data-tags="memoria ram automatica rendimiento">

@@ -349,10 +349,24 @@ await sleep(500)
 
 const elige = async (perfil) => {
   await ev(`document.querySelector('[data-p=ajustes]').click()`)
-  await ev(`(() => { const s = document.getElementById('selPerfil'); s.value = '${perfil}'; s.dispatchEvent(new Event('change')) })()`)
+  const auto = perfil === 'auto'
+  await ev(`(() => {
+    const toggle = document.getElementById('perfilAuto')
+    if (toggle.checked !== ${auto}) toggle.click()
+  })()`)
+  if (!auto) {
+    await ev(`(() => {
+      const s = document.getElementById('selPerfil')
+      if (s.closest('[hidden]')) throw new Error('Manual priority is still hidden')
+      s.value = '${perfil}'
+      s.dispatchEvent(new Event('change'))
+    })()`)
+  }
   await sleep(1500)
   const chosen = await profileState()
-  if ((perfil === 'auto' ? !chosen.perfilAuto : chosen.perfilAuto || chosen.perfil !== perfil)) {
+  const consistent = await ev(`document.getElementById('perfilAuto').checked === ${auto} &&
+    document.getElementById('prioridad').hidden === ${auto}`)
+  if (!consistent || (auto ? !chosen.perfilAuto : chosen.perfilAuto || chosen.perfil !== perfil)) {
     shot('profile-' + perfil + '-mismatch')
     throw new Error('Profile change not accepted: ' + perfil + ' got ' + chosen.perfil)
   }
@@ -369,10 +383,14 @@ comprueba((await profileState()).bateria, 'battery cap opt-in')
 await ev("document.getElementById('chkBateria').click()")
 comprueba(!(await profileState()).bateria, 'battery cap opt-out')
 comprueba(initial.perfilAuto && ['lite', 'movil', 'pro'].includes(initial.perfil), 'automatic profile on first start')
-const homeTitle = () => ev("document.getElementById('perfilNombre').textContent")
-comprueba(await homeTitle() === 'Rendimiento automático', 'home identifies automatic mode')
+const modeVisible = (auto) => ev(`document.getElementById('perfilNombre').textContent === 'Rendimiento' &&
+  document.getElementById('perfilAuto').checked === ${auto} &&
+  document.getElementById('prioridad').hidden === ${auto} &&
+  document.getElementById('perfilModo').textContent.startsWith(${JSON.stringify(auto ? 'Automático' : 'Manual')}) &&
+  !/\\b(?:super\\s*)?(?:lite|pro)\\b/i.test(document.getElementById('selPerfil').textContent)`)
+comprueba(await modeVisible(true), 'automatic mode hides the priority control at startup')
 await elige('lite')
-comprueba(await homeTitle() === 'Servidor Cobblemon · Móvil', 'home identifies a manual selection')
+comprueba(await modeVisible(false), 'manual mode exposes goals without pack names')
 comprueba(!(await profileState()).perfilAuto && (await profileState()).perfil === 'lite', 'manual SuperLite survives refresh')
 const extraKeys = ['voicechat', 'emotecraft', 'xaerominimap', 'xaeroworldmap']
 const extrasOf = async () => (await profileState()).extras
@@ -426,7 +444,7 @@ comprueba(run.length > 0, `instance folder exists: ${run}`)
 const mods = run ? adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWith('.jar')) : []
 comprueba(mods.some((m) => m.startsWith('Cobblemon-fabric-')), `instance has the mods (${mods.length} jars, Cobblemon included)`)
 comprueba(run && adb('ls', `'${run}/resourcepacks'`).includes('SC-Pack-Movil.zip'), 'instance has the mobile resource pack')
-comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Modpack Lite ' + real.version.split('-')[0], 'home card shows the installed modpack version')
+comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Versión instalada · ' + real.version.split('-')[0], 'home card shows the installed modpack version')
 
 // Inspect the real Mojang index and the object cache, not the progress label.
 const translationAudit = (phase, expected) => {
@@ -575,7 +593,7 @@ await ev(`document.querySelector('[data-p=ajustes]').click()`)
 await sleep(800)
 shot('ui-10-ajustes-modpack')
 await elige('pro')
-comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).includes('PRO · se instala'), 'choosing «Modpack PRO» says it installs on JUGAR')
+comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Se aplica al pulsar JUGAR', 'a pending graphics change explains when it takes effect')
 const t3 = Date.now()
 await play()
 comprueba(await esperaPack(pro.version, 25, 'ui-10-instalando-pro', 'pro'), `JUGAR installs Móvil PRO ${pro.version} (${Math.round((Date.now() - t3) / 1000)} s)`)
@@ -597,7 +615,7 @@ comprueba((await teclaMapa()) === 'key_gui.xaero_open_map:key.keyboard.n', "PRO'
 // PRO keeps the PC SC-Pack.zip whole (Felix 27-10, movil_pro.js), not the phone pack
 const packsPro = adb('grep', 'resourcePacks', `'${run}/options.txt'`)
 comprueba(/file\/SC-Pack\.zip/.test(packsPro) && !/file\/SC-Pack-Movil\.zip/.test(packsPro), 'PRO uses the PC resource pack (SC-Pack.zip)')
-comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)).startsWith('Modpack PRO'), 'home card shows Móvil PRO')
+comprueba((await ev(`document.getElementById('perfilDetalle').textContent`)) === 'Versión instalada · ' + pro.version.split('-')[0], 'home card shows the installed version after a switch')
 await elige('movil')
 const t4 = Date.now()
 await play()

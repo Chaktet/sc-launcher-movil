@@ -8,7 +8,7 @@
 
   // ---- Bridge (sample data when outside the app) ----
   const muestra = {
-    estado: { cuenta: { nombre: 'EntrenadorSC', tipo: 'offline', cabeza: '' }, versionApp: '0.1.0', ram: { auto: true, max: 3072, total: 6144 },
+    estado: { cuenta: { nombre: 'EntrenadorSC', tipo: 'offline', cabeza: '' }, versionApp: '0.1.0', perfilAuto: true, perfil: 'movil', ram: { auto: true, max: 3072, total: 6144 },
       renderers: [{ id: 'auto', nombre: 'Automático' }], renderer: 'auto', idioma: 12 },
     estadoJson: JSON.stringify({ regiones: [{ nombre: 'Kanto', online: true, jugadores: 24 }, { nombre: 'Kalos', online: true, jugadores: 28 }],
       eventos: [], fijos: [{ nombre: 'Community Day', region: 'Kanto y Kalos', inicio: Date.now() + 5 * 864e5 + 21 * 36e5 + 44 * 6e4, fin: Date.now() + 6 * 864e5 }] }),
@@ -20,7 +20,12 @@
     entrarNoPremium: (n) => { muestra.estado.cuenta = { nombre: n, tipo: 'offline' }; return '' },
     entrarMicrosoft: () => {}, cerrarSesion: () => { muestra.estado.cuenta = null },
     jugar: () => {}, reparar: () => {}, avanzado: () => {}, abrir: (u) => console.log('abrir', u),
-    ajuste: (k, v) => console.log('ajuste', k, v)
+    ajuste: (k, v) => {
+      if (k === 'perfil') {
+        muestra.estado.perfilAuto = v === 'auto'
+        if (v !== 'auto') muestra.estado.perfil = v
+      }
+    }
   }
   const leerEstado = () => { try { return JSON.parse(SC.estado()) } catch (e) { return {} } }
 
@@ -61,12 +66,10 @@
     $('avatarCabeza').hidden = false
     $('verBadge').textContent = 'v' + (estado.versionApp || '')
     $('verApp').textContent = estado.versionApp || ''
-    const nombrePerfil = (p) => p === 'pro' ? 'PRO' : p === 'lite' ? 'SuperLite' : 'Lite'
-    $('perfilNombre').textContent = estado.perfilAuto ? 'Rendimiento automático' : 'Servidor Cobblemon · Móvil'
     const instalado = estado.pack && estado.perfil === estado.perfilInstalado
     $('perfilDetalle').textContent = instalado
-      ? 'Modpack ' + nombrePerfil(estado.perfilInstalado) + ' ' + estado.pack.split('-')[0]
-      : estado.perfilAuto ? 'Se instala al pulsar JUGAR' : nombrePerfil(estado.perfil) + ' · se instala al pulsar JUGAR'
+      ? 'Versión instalada · ' + estado.pack.split('-')[0]
+      : 'Se aplica al pulsar JUGAR'
     pintarAjustes()
     mostrar('vInicio')
     syncHarbor()
@@ -122,10 +125,11 @@
     estado = leerEstado()
     const aviso = ((estado.ram || {}).pack || {}).aviso
     if (!aviso || avisoMemoriaVisto) return launch()
+    const manual = estado.perfilAuto ? ' Si aceptas el cambio, se desactivará el ajuste automático.' : ''
     if (estado.perfil === 'pro' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar Lite', () => acceptMemoryWarning('movil'), acceptMemoryWarning)
+      dialogo('Poca memoria', aviso + manual, 'Jugar igual', 'Equilibrar', () => acceptMemoryWarning('movil'), acceptMemoryWarning)
     } else if (estado.perfil === 'movil' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso, 'Jugar igual', 'Usar SuperLite', () => acceptMemoryWarning('lite'), acceptMemoryWarning)
+      dialogo('Poca memoria', aviso + manual, 'Jugar igual', 'Ahorrar memoria', () => acceptMemoryWarning('lite'), acceptMemoryWarning)
     } else {
       dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', acceptMemoryWarning)
     }
@@ -246,7 +250,10 @@
     for (const x of estado.renderers || []) { const o = document.createElement('option'); o.value = x.id; o.textContent = x.nombre; sel.appendChild(o) }
     sel.value = estado.renderer || ''
     $('selIdioma').value = String(estado.idioma || 12)
-    $('selPerfil').value = estado.perfilAuto ? 'auto' : estado.perfil
+    $('perfilAuto').checked = !!estado.perfilAuto
+    $('prioridad').hidden = !!estado.perfilAuto
+    $('selPerfil').value = estado.perfil
+    $('efecto').textContent = efectos[estado.perfil] || ''
     $('chkAvisos').checked = estado.avisos !== false
     $('chkBateria').checked = !!estado.bateria
     $('chkEventos').checked = estado.eventos !== false
@@ -263,18 +270,28 @@
     syncHarbor()
   }
   $('chkEventos').onchange = () => SC.ajuste('eventos', $('chkEventos').checked ? '1' : '0')
-  // Switching modpack: installed on the next JUGAR (same instance, so settings, controls and worlds stay)
+  const efectos = {
+    lite: 'Los Pokémon con aspectos especiales se muestran con su aspecto normal. Conservas los objetos y menús.',
+    movil: 'Mantiene los aspectos especiales con texturas más ligeras.',
+    pro: 'Incluye más mods y animaciones. Usa más memoria y puede tardar más en cargar.'
+  }
+  $('perfilAuto').onchange = () => {
+    const auto = $('perfilAuto').checked
+    // Lock the current effective choice, including any automatic fallback.
+    SC.ajuste('perfil', auto ? 'auto' : leerEstado().perfil)
+    pintarCuenta()
+    if (auto && estado.perfilAuto) {
+      dialogo('Ajuste automático', 'El juego se adapta a tu móvil. Si ya está instalado, se conservan sus funciones. Los cambios se aplican al pulsar JUGAR.', '', 'Entendido', null)
+    }
+  }
   $('selPerfil').onchange = () => {
     const v = $('selPerfil').value
+    if (estado.perfilAuto || !efectos[v]) return
     SC.ajuste('perfil', v)
     pintarCuenta()
-    if (v !== (estado.perfilAuto ? 'auto' : estado.perfil)) return
-    dialogo(v === 'auto' ? 'Automático' : v === 'pro' ? 'PRO' : v === 'lite' ? 'SuperLite' : 'Lite',
-      (v === 'auto' ? 'La app elige según la memoria, el procesador y la gráfica de tu móvil. '
-        : v === 'pro' ? 'Para móviles potentes. Incluye más mods y animaciones y tarda más en cargar. '
-        : v === 'lite' ? 'Para móviles básicos. Conservas los objetos y menús. Los Pokémon con skins especiales se ven con su aspecto normal. '
-        : 'Para móviles de gama media. Incluye las skins especiales con texturas más ligeras. ') +
-      'Conservas tus ajustes y controles. Si cambias de pack, puede que tengas que descargar archivos al pulsar JUGAR. Te recomendamos usar wifi.', '', 'Entendido', null)
+    if (estado.perfilAuto || v !== estado.perfil) return
+    dialogo($('selPerfil').selectedOptions[0].textContent, efectos[v] +
+      ' Conservas tus ajustes y controles. Es posible que se descarguen archivos al pulsar JUGAR. Te recomendamos usar wifi.', '', 'Entendido', null)
   }
 
   let perfilExtras = ''

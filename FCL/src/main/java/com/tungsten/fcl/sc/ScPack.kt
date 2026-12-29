@@ -635,7 +635,7 @@ object ScPack {
                         if (pct != lastPct && !silencioso) {
                             lastPct = pct
                             // Changing the stage title resets the remaining-time estimate in the WebView.
-                            ui("Descargando el modpack", pct, "${done / 1_048_576} / ${m.size / 1_048_576}\u00a0MB · ${m.version}")
+                            ui("Descargando el modpack", pct, "${done / 1_048_576} / ${m.size / 1_048_576}\u00a0MB · ${m.version.substringBefore('-')}")
                         }
                     }
                 }

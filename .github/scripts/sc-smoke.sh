@@ -111,6 +111,19 @@ def identity():
 def screen(label):
     Path('evidence/runtime-' + label + '.png').write_bytes(adb('exec-out', 'screencap', '-p'))
 
+def retry_bounds(root):
+    # The help paragraph also says "pulsa Reintentar" and precedes the button.
+    for node in root.iter('node'):
+        if node.get('enabled') != 'true':
+            continue
+        if not any(node.get(attr, '').strip().casefold() == 'reintentar' for attr in ('text', 'content-desc')):
+            continue
+        bounds = re.fullmatch(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', node.get('bounds', ''))
+        if bounds:
+            x1, y1, x2, y2 = map(int, bounds.groups())
+            if x2 > x1 and y2 > y1:
+                return x1, y1, x2, y2
+
 def retry_button(timeout, label):
     deadline = monotonic() + timeout
     button = None
@@ -126,16 +139,13 @@ def retry_button(timeout, label):
             root = ElementTree.fromstring(adb('exec-out', 'cat', '/sdcard/sc-runtime.xml'))
         except (CalledProcessError, TimeoutExpired, ElementTree.ParseError):
             continue
-        for node in root.iter('node'):
-            if node.get('enabled') != 'true':
-                continue
-            if any('reintentar' in node.get(attr, '').lower() for attr in ('text', 'content-desc')):
-                button = list(map(int, re.findall(r'\d+', node.get('bounds', ''))))
-                break
+        button = retry_bounds(root)
         if button:
             break
     screen(label)
-    assert button and len(button) == 4, 'runtime retry did not appear'
+    assert button, 'runtime retry did not appear'
+    with Path('evidence/runtime-buttons.txt').open('a') as buttons:
+        print(label, *button, file=buttons)
     return button
 
 button = retry_button(215, 'error')

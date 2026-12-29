@@ -42,6 +42,22 @@ const ev = async (expr) => {
 }
 await call('Runtime.enable')
 
+const PACK_PRUEBA = process.env.SC_PACK_PRUEBA || ''
+const stagedFamily = /^https:\/\/descargas\.servidorcobblemon\.es\/movil\/prueba-ci-adapt-[0-9a-f]{24}\/sc-pack\.json$/.test(PACK_PRUEBA)
+const packManifest = suffix => (stagedFamily ? PACK_PRUEBA.slice(0, -5) :
+  'https://descargas.servidorcobblemon.es/movil/sc-pack') + suffix + '.json'
+
+const visible = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0 })()`)
+const adb = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
+const play = async () => {
+  await ev(`document.getElementById('btnJugar').click()`)
+  if (await visible('#velo') && await ev(`document.getElementById('dlgTitulo').textContent === 'Poca memoria'`)) {
+    const consent = await ev(`['dlgSi','dlgNo'].find(id => document.getElementById(id).textContent === 'Jugar igual')`)
+    if (!consent) throw new Error('Missing memory warning choice')
+    await ev(`document.getElementById('${consent}').click()`)
+  }
+}
+
 if (process.argv.includes('--revoked')) {
   const state = JSON.parse(await ev('SC.estado()'))
   const ok = state.perfil === 'lite' && !state.extras.mic && state.extras.voicechat === 'on' &&
@@ -49,6 +65,63 @@ if (process.argv.includes('--revoked')) {
   const note = (ok ? 'OK' : 'FAIL') + ' Android revoked the microphone, choices survived reopening'
   writeFileSync('evidence/microphone-revoked.txt', note + '\n')
   console.log(note)
+  if (ok && stagedFamily) {
+    // A new process must read the same signed screen set without a second full scan.
+    const root = adb('find', '/sdcard/SCLauncher', '-maxdepth', '4', '-type', 'd', '-name', "'SC Cobblemon'").split('\n')[0]
+    if (root !== '/sdcard/SCLauncher/.minecraft/versions/SC Cobblemon') throw new Error('Missing installed instance')
+    const latest = "'" + root + "/logs/latest.log'"
+    const modified = () => adb('sh', '-c', `"stat -c %Y ${latest} 2>/dev/null || true"`)
+    const before = modified()
+    adb('run-as', pkg, 'touch', 'files/sc-ci-touch-preview')
+    await ev("SC.debug('debug_no_server','1');SC.debug('debug_no_launch','0')")
+    await play()
+    let line = ''
+    for (let i = 0; i < 48; i++) {
+      await sleep(5000)
+      const current = modified()
+      if (!current || current === before) continue
+      line = adb('sh', '-c', `"grep -F 'SC Menus] screens v' ${latest} 2>/dev/null | tail -1 || true"`)
+      if (line) break
+    }
+    const fast = /screens v\d+ up to date \(quick check: \d+ sampled, \d+ directories, .*\d+ files listed, checked in /.test(line)
+    const result = (fast ? 'OK' : 'FAIL') + ' second start after microphone revocation: ' + (line || 'no new sync result')
+    writeFileSync('evidence/menus-warm.txt', result + '\n')
+    console.log(result)
+    if (!fast) process.exit(1)
+    // Show the in-game control layer on the real FCL views, without joining a server.
+    let preview = false
+    for (let tries = 0; tries < 48; tries++) {
+      const events = execFileSync('adb', ['logcat', '-d', '-s', 'SC-controls:I']).toString()
+      if (events.includes('CI in-game controls preview')) { preview = true; break }
+      await sleep(3000)
+    }
+    if (!preview) throw new Error('No offline controls preview after the second start')
+    await sleep(800)
+    shot('ui-10-controles')
+    execFileSync('adb', ['shell', 'uiautomator', 'dump', '/sdcard/sc-touch.xml'], { timeout: 20000 })
+    const xml = adb('cat', '/sdcard/sc-touch.xml')
+    const boxes = []
+    for (const node of xml.match(/<node [^>]+>/g) || []) {
+      const text = node.match(/\btext="([^"]+)"/)?.[1]
+      const bounds = node.match(/\bbounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)
+      if (!text || !bounds || !node.includes('package="' + pkg + '"')) continue
+      const [x, y, right, bottom] = bounds.slice(1).map(Number)
+      boxes.push({ text, x, y, right, bottom, enabled: node.includes('enabled="true"') })
+    }
+    writeFileSync('evidence/controls.json', JSON.stringify(boxes, null, 2))
+    const labels = ['Voz', 'Hablar', 'Emotes', 'Mini', 'Mapa', 'Chat', 'Teclado', 'Menú',
+      'Saltar', 'Agachar', 'Atacar', 'Usar', 'Inventario', 'Soltar', 'Lanzar']
+    const targets = labels.map(label => {
+      const found = boxes.filter(t => t.text === label && t.enabled && t.x < t.right && t.y < t.bottom)
+      if (found.length !== 1) throw new Error('Missing or duplicated control: ' + label)
+      return found[0]
+    })
+    for (const [i, a] of targets.entries()) for (const b of targets.slice(i + 1)) {
+      if (a.x < b.right && b.x < a.right && a.y < b.bottom && b.y < a.bottom)
+        throw new Error('Overlapping targets: ' + a.text + ' / ' + b.text)
+    }
+    console.log('OK   Five shortcuts and ten basic controls visible with no overlapping targets')
+  }
   ws.close()
   process.exit(ok ? 0 : 1)
 }
@@ -61,7 +134,6 @@ const comprueba = (cond, msg) => {
   console.log((cond ? 'OK   ' : 'FAIL ') + msg)
   writeFileSync('evidence/ui-check.txt', informe.join('\n') + '\n')
 }
-const visible = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0 })()`)
 
 await sleep(3000)
 comprueba(await visible('#vCuenta'), 'first start without account shows «¿Cómo quieres entrar?»')
@@ -149,7 +221,7 @@ comprueba((await ev(`document.getElementById('ajCuenta').textContent`)).startsWi
 shot('ui-4-ajustes')
 
 // ---- Phase 3: JUGAR installs the real server modpack, then a newly published pack is applied by itself ----
-const adb = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
+
 const nativeHash = name => adb('run-as', pkg, 'sha256sum', 'app_runtime/' + name).split(' ')[0]
 for (const [label, paths] of [
   ['LWJGL', ['3.3.3', '3.4.1'].map(v => 'lwjgl/' + v + '/natives/x86_64/libshaderc.so')],
@@ -168,7 +240,7 @@ const pasosLentos = (cuando) => {
 const liveVersion = async (profile) => {
   const suffix = { movil: '', lite: '-lite', pro: '-pro' }[profile]
   const url = profile === 'movil' && PACK_PRUEBA ? PACK_PRUEBA
-    : 'https://descargas.servidorcobblemon.es/movil/sc-pack' + suffix + '.json?t=' + Date.now()
+    : packManifest(suffix) + '?t=' + Date.now()
   const response = await fetch(url, { signal: AbortSignal.timeout(20000) })
   if (!response.ok) throw new Error('Cannot verify the ' + profile + ' manifest: HTTP ' + response.status)
   return (await response.json()).version
@@ -209,14 +281,7 @@ const esperaPack = async (version, minutos, nombre, profile = null) => {
 await ev(`SC.debug('debug_no_launch', '1')`)
 await ev(`document.querySelector('[data-p=jugar]').click()`)
 await sleep(500)
-const play = async () => {
-  await ev(`document.getElementById('btnJugar').click()`)
-  if (await visible('#velo') && await ev(`document.getElementById('dlgTitulo').textContent === 'Poca memoria'`)) {
-    const consent = await ev(`['dlgSi','dlgNo'].find(id => document.getElementById(id).textContent === 'Jugar igual')`)
-    if (!consent) throw new Error('Missing memory warning choice')
-    await ev(`document.getElementById('${consent}').click()`)
-  }
-}
+
 const elige = async (perfil) => {
   await ev(`document.querySelector('[data-p=ajustes]').click()`)
   await ev(`(() => { const s = document.getElementById('selPerfil'); s.value = '${perfil}'; s.dispatchEvent(new Event('change')) })()`)
@@ -276,8 +341,7 @@ comprueba(lightExtras.voicechat === 'base' && lightExtras.emotecraft === 'base' 
   'Lite keeps voice and emotes with neither map enabled')
 // SC_PACK_PRUEBA (workflow input pack_prueba): a not yet published mobile modpack manifest, installed instead of the
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
-const PACK_PRUEBA = process.env.SC_PACK_PRUEBA || ''
-const real = await (await fetch(PACK_PRUEBA || 'https://descargas.servidorcobblemon.es/movil/sc-pack.json')).json()
+const real = await (await fetch(PACK_PRUEBA || packManifest(''))).json()
 if (PACK_PRUEBA) {
   informe.push(`INFO test modpack ${PACK_PRUEBA} (${real.version})`)
   await ev(`SC.debug('debug_manifest_url', ${JSON.stringify(PACK_PRUEBA)})`)
@@ -395,7 +459,7 @@ informe.push('INFO ' + `emulator test: ${process.env.SC_PRUEBA}`)
 if (COMPLETA) {
 // ---- Phase 6: the two phone modpacks. PRO is installed over the light one, the light one back (PRO's mods must go),
 // and the game below runs PRO, which tells which of its mods start on Android. ----
-const PRO = 'https://descargas.servidorcobblemon.es/movil/sc-pack-pro.json'
+const PRO = packManifest('-pro')
 const pro = await (await fetch(PRO + '?t=' + Date.now())).json()
 const listaMods = () => adb('ls', `'${run}/mods'`).split('\n').filter((x) => x.endsWith('.jar'))
 await ev(`SC.debug('debug_no_launch', '1')`)
@@ -489,7 +553,7 @@ if (EXTRAS) {
   const chosen = await extrasOf()
   comprueba(extraKeys.every(id => chosen[id] === 'on') && chosen.touch, 'all SuperLite preferences survived six transitions')
   // No grant is requested simply because voice chat is enabled.
-  comprueba(chosen.mic === off.mic, 'no microphone privilege changes during setup')
+  comprueba(chosen.mic === false && off.mic === false, 'the microphone stays off during setup')
   const permission = 'android.permission.RECORD_AUDIO'
   if (!chosen.mic) {
     adb('pm', 'set-permission-flags', pkg, permission, 'user-set', 'user-fixed')
@@ -543,17 +607,19 @@ comprueba(!caida, `the game is still running 60 s after JUGAR (Fabric found the 
 // With a test modpack: its client mods did their start-up work (sc-memoria-cliente 1.7.0 starts Showdown off the main
 // thread; sc-menus-cliente 1.8.2 ends a clean screens pass and leaves the quick-check stamp for the next start)
 if (PACK_PRUEBA && !caida) {
+  // Other SC Menus messages can arrive before and after the result. Only a completed sync counts.
+  const completeSync = /SC Menus\] screens v\d+ (?:up to date|installed) \(/
   let l = ''
   for (let s = 0; s < 300; s += 15) {
     l = adb('sh', '-c', `"grep -E 'SC Memoria. Showdown|SC Menus. ' '${run}/logs/latest.log' 2>/dev/null || true"`)
-    if (/SC Memoria\] Showdown\w* (active|off)/.test(l) && /SC Menus\] /.test(l)) break
+    if (/SC Memoria\] Showdown\w* (active|off)/.test(l) && completeSync.test(l)) break
     await sleep(15000)
   }
   writeFileSync('evidence/mods-prueba.txt', l + '\n')
   const sd = (l.match(/.*SC Memoria\] Showdown.*/) || ['no line'])[0]
   comprueba(/SC Memoria\] Showdown\w* active/.test(sd), `sc-memoria-cliente starts Showdown off the main thread (${sd.slice(-160)})`)
-  const menus = (l.match(/.*SC Menus\] .*/g) || []).pop() || 'no line'
-  comprueba(/screens v\S+ up to date/.test(menus), `sc-menus-cliente synced the screens (${menus.slice(-200)})`)
+  const menus = l.split('\n').find(line => completeSync.test(line)) || 'no line'
+  comprueba(completeSync.test(menus), `sc-menus-cliente synced the screens (${menus.slice(-200)})`)
   const sello = adb('sh', '-c', `"cat '${run}/config/sc-menus-cliente/rapido.txt' 2>/dev/null || true"`)
   comprueba(sello.length > 0, `the clean pass left the quick-check stamp for the next start (rapido.txt: ${sello.slice(0, 80) || 'missing'})`)
 }
@@ -569,25 +635,29 @@ for (let m = 1; m <= minutos && !caida; m++) {
   caida = logcat().match(/OpenJDK exited with code : \d+|Incompatible mods found|Mod discovery failed|Mixin apply failed|crashed!/g)
 }
 if (COMPLETA) comprueba(!caida, `Móvil PRO keeps running on Android while it loads (no mod crashed)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
-const logJuego = leeLog()
+// Read one snapshot for all assertions. Android grep and separate calls can lose a long
+// reload line or disagree with the log attached to the test. Keep the complete game log.
+const logJuego = execFileSync('adb', ['shell', 'cat', "'" + run + "/logs/latest.log'"],
+  { maxBuffer: 32 * 1024 * 1024, timeout: 30000 }).toString()
 writeFileSync('evidence/juego-latest.log', logJuego + '\n')
 const lc = logcat()
 if (EXTRAS) {
-  // Fabric enumerates mods at the start of the log, outside the last 200 KB.
-  const loaded = adb('sh', '-c', `"grep -E '(^[[:space:]]*- (voicechat|emotecraft|xaerominimap|xaeroworldmap) |Reloading ResourceManager|Caught error loading resourcepacks|OutOfMemoryError|SC-91: SC-Pack is not active)' '${run}/logs/latest.log' 2>/dev/null || true"`)
+  const loaded = logJuego
   for (const id of extraKeys) {
     const matches = loaded.match(new RegExp('^\\s*- ' + id + ' ', 'mg')) || []
     comprueba(matches.length === 1, `Fabric loaded exactly one ${id} on SuperLite`)
   }
-  comprueba(/SC-controls.*Loaded 5 extra shortcuts/.test(lc), 'all five default layout shortcuts rendered')
-  comprueba(!caida && /Reloading ResourceManager: .*SC-Pack-Movil/.test(loaded) &&
-    !/Caught error loading resourcepacks|OutOfMemoryError|SC-91: SC-Pack is not active/.test(loaded), 'SuperLite with extras loads its resource pack')
+  comprueba(/SC-controls.*Loaded 5 extra shortcuts/.test(lc), 'all five default layout shortcuts configured')
+  const reload = /Reloading ResourceManager: [^\r\n]*file\/SC-Pack-Movil\.zip(?:,|\r?$)/m.test(loaded)
+  const errors = loaded.match(/Caught error loading resourcepacks|OutOfMemoryError|SC-91: SC-Pack is not active/g)
+  const done = /Minecraft resource reload: FINISHED/.test(loaded)
+  comprueba(!caida && reload && done && !errors, 'SuperLite with extras loads its resource pack' +
+    (caida || !reload || !done || errors ? ' ' + JSON.stringify({ caida, reload, done, errors }) : ''))
 }
 informe.push('INFO ' + `game heap: ${(lc.match(/-Xmx\d+[mMgG]/) || ['not found'])[0]}`)
 // The heap is enough for our pack: Minecraft reached the reload with SC-Pack and did not drop it (OutOfMemoryError → SC-91)
 if (COMPLETA) {
-  // the whole log (leeLog only keeps its tail)
-  const claves = adb('sh', '-c', `"grep -E 'Reloading ResourceManager|Caught error loading resourcepacks|OutOfMemoryError|SC-91' '${run}/logs/latest.log' || true"`)
+  const claves = logJuego
   const recarga = /Reloading ResourceManager: .*file\/SC-Pack/.test(claves)
   const perdido = claves.match(/Caught error loading resourcepacks|OutOfMemoryError|SC-91: SC-Pack is not active[^\n]*/g)
   comprueba(recarga && !perdido, `the server pack loads in game (no out-of-memory resource reload)${perdido ? ': ' + [...new Set(perdido)].join(' · ') : recarga ? '' : ': the reload with SC-Pack was not reached'}`)

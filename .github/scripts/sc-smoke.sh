@@ -54,6 +54,11 @@ PKG=$("$BT/aapt2" dump packagename "$APK")
 echo "debug APK=$APK PKG=$PKG" | tee -a evidence/apk.txt
 adb install -r -g "$APK" || { echo "::error::debug install failed"; exit 1; }
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow
+# -g grants the microphone too. Start the optional voice test as a new player,
+# so it exercises a denial and the path back from Android settings.
+if [ "${SC_PRUEBA:-}" = "extras" ]; then
+  adb shell pm revoke "$PKG" android.permission.RECORD_AUDIO || { echo "::error::microphone setup failed"; exit 1; }
+fi
 # First-run gates of FCL (LegalAgreement.VERSION = 2, storage notice) are accepted here, not tapped through.
 adb shell run-as "$PKG" mkdir -p shared_prefs
 adb shell "run-as $PKG sh -c 'cat > shared_prefs/launcher.xml'" <<'XML'
@@ -63,6 +68,19 @@ adb shell "run-as $PKG sh -c 'cat > shared_prefs/launcher.xml'" <<'XML'
     <boolean name="isAgree" value="true" />
 </map>
 XML
+# For a complete staged pack family, point the existing debug-only switches at the same test
+# folder before the JVM starts. Production builds ignore them. Keep single-manifest tests valid.
+if [[ "${SC_PACK_PRUEBA:-}" =~ ^https://descargas\.servidorcobblemon\.es/movil/prueba-ci-adapt-[0-9a-f]{24}/sc-pack\.json$ ]]; then
+  family="${SC_PACK_PRUEBA%/*}"
+  adb shell "run-as $PKG sh -c 'cat > shared_prefs/sc.xml'" <<XML || exit 1
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="debug_manifest_url">$family/sc-pack.json</string>
+    <string name="debug_manifest_pro_url">$family/sc-pack-pro.json</string>
+    <string name="debug_manifest_lite_url">$family/sc-pack-lite.json</string>
+</map>
+XML
+fi
 adb logcat -c
 # Streamed to a file as it happens, so the log survives even if the emulator itself dies
 (adb logcat -v time > evidence/logcat-live.txt 2>&1 &)

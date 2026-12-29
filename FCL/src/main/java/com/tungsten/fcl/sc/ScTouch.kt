@@ -2,7 +2,9 @@ package com.tungsten.fcl.sc
 
 import android.content.Context
 import com.tungsten.fcl.control.data.ControlButtonData
+import com.tungsten.fcl.control.data.ControlDirectionData
 import com.google.gson.JsonParser
+import kotlin.math.roundToInt
 import java.io.File
 import org.json.JSONObject
 
@@ -43,46 +45,71 @@ object ScTouch {
 
     private val standard by lazy {
         ScTouch::class.java.getResourceAsStream("/assets/controllers/00000000.json")
-            ?.bufferedReader()?.use { JsonParser.parseReader(it).asJsonObject
-                .getAsJsonArray("viewGroups")[0].asJsonObject.getAsJsonObject("viewData")
-                .getAsJsonArray("buttonList").map { entry ->
-                    // Match FCL's in-memory defaults as well as the fields in older bundled layouts.
-                    val codec = ControlButtonData.Serializer()
-                    codec.serialize(codec.deserialize(entry, null, null), null, null)
-                } }
+            ?.bufferedReader()?.use { reader ->
+                val view = JsonParser.parseReader(reader).asJsonObject.getAsJsonArray("viewGroups")[0]
+                    .asJsonObject.getAsJsonObject("viewData")
+                // Normalize the defaults FCL fills in when reading older controller versions.
+                val buttons = ControlButtonData.Serializer()
+                val directions = ControlDirectionData.Serializer()
+                val original = view.getAsJsonArray("buttonList").map {
+                    buttons.serialize(buttons.deserialize(it, null, null), null, null)
+                }
+                val stick = view.getAsJsonArray("directionList").single()
+                original to directions.serialize(directions.deserialize(stick, null, null), null, null)
+            }
     }
 
-    @JvmStatic fun buttons(c: Context, base: List<ControlButtonData>, width: Int, height: Int): List<ControlButtonData> {
-        val template = base.singleOrNull { it.text == "Chat" } ?: return emptyList()
+    private fun shortcuts(c: Context, template: ControlButtonData): List<ControlButtonData> {
+        val file = File(c.filesDir, "sc-touch.json")
+        if (!file.isFile || file.length() > 1024) return emptyList()
+        val data = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return emptyList()
+        return listOf("Voz", "Hablar", "Emotes", "Mini", "Mapa").mapNotNull { name ->
+            val code = data.optInt(name, -1)
+            if (code !in codes.values) return@mapNotNull null
+            template.clone().also {
+                it.text = name
+                it.event.pressEvent.outputKeycodesList().setAll(code)
+            }
+        }
+    }
+
+    @JvmStatic fun layout(c: Context, base: List<ControlButtonData>, directions: List<ControlDirectionData>,
+                          width: Int, height: Int): List<ControlButtonData> {
+        if (width < height || height <= 0) return base
+        val stick = directions.singleOrNull() ?: return base
         return runCatching {
-            val f = File(c.filesDir, "sc-touch.json")
-            if (!f.isFile || f.length() > 1024) return emptyList()
-            val original = standard ?: return emptyList()
-            val serializer = ControlButtonData.Serializer()
-            if (base.size != original.size || base.indices.any {
-                    serializer.serialize(base[it], null, null) != original[it]
-                }) return emptyList()
-            val display = c.resources.displayMetrics
-            val ratio = if (width > 0 && height > 0) width.toFloat() / height
-                else display.widthPixels.toFloat() / display.heightPixels
-            if (ratio < 1.28f) return emptyList()
-            val data = JSONObject(f.readText())
-            val labels = listOf("Voz", "Hablar", "Emotes", "Mini", "Mapa")
-            val buttons = mutableListOf<ControlButtonData>()
-            for (name in labels) {
-                val code = data.optInt(name, -1)
-                if (code !in codes.values) continue
-                val button = template.clone()
-                button.text = name
-                button.event.pressEvent.outputKeycodesList().setAll(code)
-                // Leave room for the always-visible keyboard at x=759, including 4:3 tablets.
-                if (ratio < 1.6f) button.baseInfo.percentageWidth.size = 146
-                button.baseInfo.setXPosition(8 + 140 * buttons.size)
-                buttons.add(button)
+            val (original, direction) = standard ?: return base
+            val codec = ControlButtonData.Serializer()
+            if (original.size != base.size || ControlDirectionData.Serializer().serialize(stick, null, null) != direction ||
+                base.indices.any { codec.serialize(base[it], null, null) != original[it] }) return base
+
+            val extra = shortcuts(c, base.single { it.text == "Chat" })
+            fun geometry(button: ControlButtonData) = with(button.baseInfo) {
+                ScTouchLayout.Key(button.text, percentageWidth.size, getXPosition(), getYPosition())
+            }
+            val keys = base.map(::geometry)
+            val additions = extra.map(::geometry)
+            val span = width * 1000f / height
+            val stickRight = with(stick.baseInfo) {
+                percentageWidth.size + ((span - percentageWidth.size) * getXPosition() / 1000f).roundToInt()
+            }
+            ScTouchLayout.fit(width, height, keys, additions, stickRight)
+            // Preserve identifiers: FCL uses them to hide groups and return to the editor.
+            val result = (base + extra).mapIndexed { i, button ->
+                val key = if (i < base.size) keys[i] else additions[i - base.size]
+                val info = button.baseInfo
+                if (key.x == info.getXPosition() && key.y == info.getYPosition() &&
+                    key.width == info.percentageWidth.size) button else {
+                    val copy = if (i < base.size) codec.deserialize(original[i], null, null) else button
+                    copy.baseInfo.setXPosition(key.x)
+                    copy.baseInfo.setYPosition(key.y)
+                    copy.baseInfo.percentageWidth.size = key.width
+                    copy
+                }
             }
             if (c.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
-                android.util.Log.i("SC-controls", "Loaded " + buttons.size + " extra shortcuts")
-            buttons
-        }.getOrDefault(emptyList())
+                android.util.Log.i("SC-controls", "Loaded " + extra.size + " extra shortcuts")
+            result
+        }.getOrDefault(base)
     }
 }

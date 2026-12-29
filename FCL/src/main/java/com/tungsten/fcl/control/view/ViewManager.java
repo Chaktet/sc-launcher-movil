@@ -516,13 +516,14 @@ private long loadDialogShowTime = 0;
     private void renderGroup(ControlViewGroup group) {
         boolean ghost = gameMenu.isEditMode() && group != gameMenu.getViewGroup();
         float zOrder = ghost ? -2f : gameMenu.getController().viewGroups().indexOf(group) * 2f;
-        group.getViewData().buttonList().forEach(data -> loadView(data, true, zOrder, ghost));
+        List<ControlButtonData> buttons = group.getViewData().buttonList();
         if (!gameMenu.isEditMode() && "00000000".equals(gameMenu.getController().getId())
                 && gameMenu.getController().viewGroups().size() == 1) {
-            com.tungsten.fcl.sc.ScTouch.buttons(gameMenu.getBaseLayout().getContext(), group.getViewData().buttonList(),
-                    gameMenu.getBaseLayout().getWidth(), gameMenu.getBaseLayout().getHeight())
-                    .forEach(data -> loadView(data, true, zOrder, false));
+            buttons = com.tungsten.fcl.sc.ScTouch.layout(gameMenu.getBaseLayout().getContext(), buttons,
+                    group.getViewData().directionList(), com.mio.util.AndroidUtilKt.getScreenWidth(),
+                    com.mio.util.AndroidUtilKt.getScreenHeight());
         }
+        buttons.forEach(data -> loadView(data, true, zOrder, ghost));
         group.getViewData().directionList().forEach(data -> loadView(data, true, zOrder, ghost));
     }
 

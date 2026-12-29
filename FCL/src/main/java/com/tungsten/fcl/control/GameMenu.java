@@ -903,6 +903,19 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
         baseLayout.setBackground(null);
         baseLayout.removeView(launchProgress);
         com.tungsten.fcl.sc.ScArranque.quitar();
+        // Emulator-only, requested by the APK owner with run-as. Exercise the actual
+        // cursor bindings while offline at the title screen, then restore the menu.
+        if (BuildConfig.DEBUG && new File(activity.getFilesDir(), "sc-ci-touch-preview").delete()
+                && activity.getSharedPreferences("sc", 0).getBoolean("debug_no_server", false)) {
+            baseLayout.postDelayed(() -> {
+                if (!baseLayout.isAttachedToWindow() || getCursorMode() != FCLBridge.CursorEnabled) return;
+                onCursorModeChange(FCLBridge.CursorDisabled);
+                android.util.Log.i("SC-controls", "CI in-game controls preview");
+                baseLayout.postDelayed(() -> {
+                    if (baseLayout.isAttachedToWindow()) onCursorModeChange(FCLBridge.CursorEnabled);
+                }, 45000);
+            }, 20000);
+        }
         if (!menuSetting.isShowLog() && menuSetting.isAutoShowLog()) {
             logWindow.setVisibility(false);
         }

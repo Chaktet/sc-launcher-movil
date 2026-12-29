@@ -42,6 +42,12 @@ public final class MinecraftInstanceTask<T> extends Task<ModpackConfiguration<T>
     private final String type;
     private final String name;
     private final String version;
+    private OverrideHashes incoming;
+
+    public MinecraftInstanceTask<T> shareHashes(OverrideHashes incoming) {
+        this.incoming = incoming;
+        return this;
+    }
 
     public MinecraftInstanceTask(File zipFile, Charset encoding, List<String> subDirectories, T manifest, ModpackProvider modpackProvider, String name, String version, File jsonFile) {
         this.zipFile = zipFile;
@@ -88,9 +94,14 @@ public final class MinecraftInstanceTask<T> extends Task<ModpackConfiguration<T>
                     try (FileSystem fs = CompressingUtils.readonly(zipFile.toPath()).setEncoding(encoding).build()) {
                         for (int i = desde; i < total; i += paso) {
                             String[] e = entradas.get(i);
-                            hashes[i] = DigestUtils.digestToString("SHA-1", fs.getPath(e[0]).resolve(e[1]));
+                            Path path = fs.getPath(e[0]).resolve(e[1]);
+                            hashes[i] = incoming == null ? DigestUtils.digestToString("SHA-1", path)
+                                    : incoming.read(e[0], e[1], () -> DigestUtils.digestToString("SHA-1", path));
                             int n = hechos.incrementAndGet();
-                            if (n % 50 == 0 || n == total) { updateMessage(e[1]); updateProgress(n, total); }
+                            if (n % 50 == 0 || n == total) {
+                                updateMessage(e[1]);
+                                updateProgress(n, total);
+                            }
                         }
                     }
                     return null;

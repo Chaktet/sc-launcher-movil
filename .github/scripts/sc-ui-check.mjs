@@ -251,11 +251,19 @@ comprueba(mods2.length === mods.length, `mods still complete after the update ($
 comprueba(!mods2.includes('resto-ci.jar') && adb('sh', '-c', `"test -f '${run}/modpack.cfg' && echo si"`) === 'si',
   'an instance without modpack.cfg (install cut short) is installed again cleanly')
 // a normal update (cfg present now) must not copy the instance to .minecraft/backup (FCL's update task did, 27-10)
+const beforeCfg = adb('stat', '-c', '%Y', `'${run}/modpack.cfg'`)
+const damaged = mods2.find(name => /^sc-memoria-cliente-[a-zA-Z0-9.+_-]+\.jar$/.test(name))
+if (!damaged) throw new Error('No SC mod for the recovery check')
+const modDigest = () => adb('sha256sum', `'${run}/mods/${damaged}'`).split(' ')[0]
+const beforeMod = modDigest()
+adb('sh', '-c', `"echo damaged > '${run}/mods/${damaged}'"`)
 const ci2 = { version: ci.version + '-2' }
 execFileSync('sh', ['-c', `sed -i 's/"version": *"[^"]*"/"version":"${ci2.version}"/' packci/sc-pack.json`])
 await play()
 const t2 = Date.now()
 comprueba(await esperaPack(ci2.version, 15, 'ui-7b-actualizando'), `a second update is applied (${Math.round((Date.now() - t2) / 1000)} s)`)
+comprueba(beforeCfg === adb('stat', '-c', '%Y', `'${run}/modpack.cfg'`) && beforeMod === modDigest(),
+  'same archive skips reinstallation and still repairs a damaged SC mod byte for byte')
 pasosLentos('update with an unchanged pack, steps')
 comprueba(!adb('sh', '-c', `"ls '${run}/../../backup' 2>/dev/null || true"`).includes('SC Cobblemon-'), 'updates leave no copy of the instance in .minecraft/backup')
 await ev(`SC.debug('debug_manifest_url', ${JSON.stringify(PACK_PRUEBA)})`)

@@ -37,6 +37,12 @@ public class ModpackInstallTask<T> extends Task<Void> {
     private final List<String> subDirectories;
     private final List<ModpackConfiguration.FileInformation> overrides;
     private final Predicate<String> callback;
+    private OverrideHashes incoming;
+
+    public ModpackInstallTask<T> shareHashes(OverrideHashes incoming) {
+        this.incoming = incoming;
+        return this;
+    }
     // files handled so far / files in the overrides, read by the launcher UI while this long local step runs
     private volatile long filesDone = 0, filesTotal = 0;
 
@@ -109,10 +115,12 @@ public class ModpackInstallTask<T> extends Task<Void> {
                             // A file already holding the same bytes is left alone: rewriting it changes nothing and is
                             // slow on Android shared storage (~10,000 override files in the SC pack, 27-10).
                             return !sameContent(zipEntry, destPath);
-                        } else if (!Files.exists(destPath)) {
-                            // If both old and new modpacks have this entry, but the file is deleted by user, leave it missing.
-                            return false;
-                        } else if (Objects.equals(files.get(entryPath).getHash(), DigestUtils.digestToString("SHA-1", zipEntry))) {
+                        }
+                        String oldHash = files.get(entryPath).getHash();
+                        String nextHash = incoming == null ? DigestUtils.digestToString("SHA-1", zipEntry)
+                                : incoming.read(FileUtils.normalizePath(subDirectory), entryPath,
+                                        () -> DigestUtils.digestToString("SHA-1", zipEntry));
+                        if (Objects.equals(oldHash, nextHash) || !Files.exists(destPath)) {
                             // Unchanged between the old and the new modpack: the file on disk is either that same
                             // content or the user's own edit, and both stay as they are, so it is neither read nor rewritten.
                             return false;
@@ -120,7 +128,6 @@ public class ModpackInstallTask<T> extends Task<Void> {
                             // If both old and new modpacks have this entry, and user has modified this file,
                             // we will not replace it since this modified file is what user expects.
                             String fileHash = DigestUtils.digestToString("SHA-1", destPath);
-                            String oldHash = files.get(entryPath).getHash();
                             return Objects.equals(oldHash, fileHash);
                         }
                     }).unzip();
@@ -130,7 +137,7 @@ public class ModpackInstallTask<T> extends Task<Void> {
         // If old modpack have this entry, and new modpack deleted it. Delete this file.
         for (ModpackConfiguration.FileInformation file : overrides) {
             File original = new File(dest, file.getPath());
-            if (original.exists() && !entries.contains(file.getPath()))
+            if (!entries.contains(file.getPath()) && original.exists())
                 original.delete();
         }
     }

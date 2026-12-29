@@ -23,6 +23,7 @@ import com.tungsten.fclcore.download.DefaultDependencyManager;
 import com.tungsten.fclcore.download.GameBuilder;
 import com.tungsten.fclcore.game.DefaultGameRepository;
 import com.tungsten.fclcore.mod.MinecraftInstanceTask;
+import com.tungsten.fclcore.mod.OverrideHashes;
 import com.tungsten.fclcore.mod.Modpack;
 import com.tungsten.fclcore.mod.ModpackCompletionException;
 import com.tungsten.fclcore.mod.ModpackConfiguration;
@@ -51,6 +52,10 @@ public class ModrinthInstallTask extends Task<Void> {
     private final List<Task<?>> dependencies = new ArrayList<>(1);
 
     public ModrinthInstallTask(DefaultDependencyManager dependencyManager, File zipFile, Modpack modpack, ModrinthManifest manifest, String name) {
+        this(dependencyManager, zipFile, modpack, manifest, name, false);
+    }
+
+    public ModrinthInstallTask(DefaultDependencyManager dependencyManager, File zipFile, Modpack modpack, ModrinthManifest manifest, String name, boolean reuseRuntime) {
         this.dependencyManager = dependencyManager;
         this.zipFile = zipFile;
         this.modpack = modpack;
@@ -84,8 +89,6 @@ public class ModrinthInstallTask extends Task<Void> {
                     throw new IllegalStateException("Unsupported mod loader " + modLoader.getKey());
             }
         }
-        dependents.add(builder.buildAsync());
-
         onDone().register(event -> {
             Exception ex = event.getTask().getException();
             if (event.isFailed()) {
@@ -108,9 +111,16 @@ public class ModrinthInstallTask extends Task<Void> {
         }
 
         this.config = config;
+        // A completed SC installation already has Minecraft and its loader. The normal FCL
+        // launch still checks libraries and assets. A changed loader uses the full builder.
+        if (!reuseRuntime || config == null || config.getManifest() == null
+                || !manifest.getDependencies().equals(config.getManifest().getDependencies())) {
+            dependents.add(builder.buildAsync());
+        }
+        OverrideHashes hashes = config == null ? null : new OverrideHashes();
         List<String> subDirectories = Arrays.asList("/client-overrides", "/overrides");
-        dependents.add(new ModpackInstallTask<>(zipFile, run, modpack.getEncoding(), subDirectories, any -> true, config).withStage("fcl.modpack"));
-        dependents.add(new MinecraftInstanceTask<>(zipFile, modpack.getEncoding(), subDirectories, manifest, ModrinthModpackProvider.INSTANCE, manifest.getName(), manifest.getVersionId(), repository.getModpackConfiguration(name)).withStage("fcl.modpack"));
+        dependents.add(new ModpackInstallTask<>(zipFile, run, modpack.getEncoding(), subDirectories, any -> true, config).shareHashes(hashes).withStage("fcl.modpack"));
+        dependents.add(new MinecraftInstanceTask<>(zipFile, modpack.getEncoding(), subDirectories, manifest, ModrinthModpackProvider.INSTANCE, manifest.getName(), manifest.getVersionId(), repository.getModpackConfiguration(name)).shareHashes(hashes).withStage("fcl.modpack"));
 
         dependencies.add(new ModrinthCompletionTask(dependencyManager, name, manifest));
     }

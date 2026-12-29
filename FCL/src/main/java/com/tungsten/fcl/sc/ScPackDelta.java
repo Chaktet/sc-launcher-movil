@@ -105,7 +105,10 @@ public final class ScPackDelta {
                 int slot = Long.hashCode(old.keys[i]);
                 for (int j = 0; j < 32; j++) {
                     int k = (slot+j)&mask;
-                    if (table[k] == 0) { table[k] = i + 1; break; }
+                    if (table[k] == 0) {
+                        table[k] = i + 1;
+                        break;
+                    }
                 }
             }
             int[] reuse = new int[keys.length];
@@ -173,7 +176,9 @@ public final class ScPackDelta {
         MessageDigest digest;
         try {
             digest = MessageDigest.getInstance(expectedHex.length() == 64 ? "SHA-256" : "SHA-512");
-        } catch (NoSuchAlgorithmException ex) { throw new IOException(ex); }
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IOException(ex);
+        }
         try (RandomAccessFile source = new RandomAccessFile(base, "r")) {
             Records old = Records.local(source);
             checkCancellation.run();

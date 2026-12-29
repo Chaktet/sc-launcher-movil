@@ -979,8 +979,7 @@ public class GameMenu implements MenuCallback, FCLBridgeCallback {
             // SC: our error screen in the app (ScCierre) instead of FCL's crash activity
             com.tungsten.fcl.sc.ScCierre.alSalir(activity, exitCode, fclBridge.getLogPath());
             Logging.LOG.log(Level.INFO, "JVM crashed, start jvm crash activity to show errors now!");
-        }
-        else if (exitCode == 0) com.tungsten.fcl.sc.ScAuto.cierreNormal(activity);
+        } else if (exitCode == 0) com.tungsten.fcl.sc.ScAuto.cierreNormal(activity);
         android.os.Process.killProcess(android.os.Process.myPid());
     }
 

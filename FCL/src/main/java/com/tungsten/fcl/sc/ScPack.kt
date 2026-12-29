@@ -42,6 +42,7 @@ object ScPack {
     const val SERVER = "mc.servidorcobblemon.es"
     private const val PREFS = "sc"
     private const val KEY_VERSION = "pack_version"
+    private const val KEY_ARCHIVE = "pack_archive_sha256"
     private const val KEY_PROFILE = "perfil"               // the profile the player picked in Ajustes
     private const val KEY_INSTALLED_PROFILE = "pack_perfil" // the profile the installed pack belongs to
 
@@ -231,10 +232,30 @@ object ScPack {
             throw ScError("Sin conexión", "Hace falta internet para descargar el modpack la primera vez.")
         }
 
-        if (!hasInstance || installed != manifest.version || installedProfile(activity) != perfil) {
+        val prefs = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val digest = prefs.getString(KEY_ARCHIVE, null)
+        if (!hasInstance || installed != manifest.version || installedProfile(activity) != perfil ||
+            (digest != null && digest != manifest.sha256)) {
             val mrpack = download(manifest)
             val runDir = repo.getRunDirectory(INSTANCE)
-            val update = hasInstance && repo.getModpackConfiguration(INSTANCE).isFile
+            val configuration = repo.getModpackConfiguration(INSTANCE)
+            val update = hasInstance && configuration.isFile
+            val reuseRuntime = installed != null && update && runCatching {
+                !profile.getVersionSetting(INSTANCE).isNotCheckGame &&
+                    repo.getVersionJar(repo.getVersion(INSTANCE)).length() > 0L &&
+                    ModpackHelper.readModpackConfiguration(configuration).manifest != null
+            }.getOrDefault(false)
+            // A version-only publication with the identical SHA-256 needs no extraction.
+            // Verification still repairs missing/corrupted mods and resource packs.
+            if (reuseRuntime && installedProfile(activity) == perfil && digest == manifest.sha256) {
+                verifyFiles(mrpack, runDir)
+                pantallasRevisionCompleta(runDir)
+                siCancelado()
+                check(prefs.edit().putString(KEY_VERSION, manifest.version).commit())
+                Logging.LOG.log(Level.INFO, "SC pack: identical archive verified")
+                antesDeJugar(activity, repo, manifest)
+                return
+            }
             val options = ScInstallBackup(activity, runDir)
             val prior = options.capture(installed != null)
             val playerOptions = prior?.let { readOptions(it) }
@@ -250,7 +271,7 @@ object ScPack {
                 // From here the instance is half one pack, half the other until this finishes: forget what was installed,
                 // so a failure (or going back to the old profile) installs again instead of launching a mix
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).commit())
+                    .remove(KEY_VERSION).remove(KEY_INSTALLED_PROFILE).remove(KEY_ARCHIVE).commit())
                 // A first install cut short (app closed while it downloaded) leaves the instance without modpack.cfg, and
                 // FCL's update needs it («No se pudo preparar el juego · …/modpack.cfg», seen 27-10): install it from
                 // scratch over the folder instead, with a clean mods/ so nothing of the half install stays
@@ -265,7 +286,7 @@ object ScPack {
                 var intento = 1
                 while (true) {
                     try {
-                        install(profile, mrpack, actualizar, candidate)
+                        install(profile, mrpack, actualizar, candidate, reuseRuntime && actualizar)
                         break
                     } catch (e: ScError) {
                         if (cancelado || e.titulo == "Cancelado" || intento >= INTENTOS_INSTALAR) throw e
@@ -301,7 +322,8 @@ object ScPack {
                 if (!hasInstance && prior == null) ScAuto.ajustesIniciales(activity, File(runDir, "options.txt"))
                 siCancelado()
                 check(activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-                    .putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil).commit())
+                    .putString(KEY_VERSION, manifest.version).putString(KEY_INSTALLED_PROFILE, perfil)
+                    .putString(KEY_ARCHIVE, manifest.sha256).commit())
                 complete = true
                 options.finish()
                 File(FCLPath.CACHE_DIR).listFiles { f -> f.name.matches(Regex("sc-pack-[a-zA-Z0-9._+-]+\\.mrpack")) }
@@ -446,14 +468,18 @@ object ScPack {
         }
         try {
             if (target.length() == m.size && sha256(target) == m.sha256) return target
+            val previous = dir.listFiles()?.filter { it != target && it.isFile &&
+                it.name.matches(Regex("sc-pack-[a-zA-Z0-9._+-]+\\.mrpack")) }?.maxByOrNull { it.lastModified() }
+            if (previous != null && previous.length() == m.size && sha256(previous) == m.sha256) {
+                siCancelado()
+                if (previous.renameTo(target)) return target
+            }
             if (dir.usableSpace < m.size * 3) {
                 throw ScError("Falta espacio", "Libera unos ${m.size * 3 / 1_048_576} MB en el móvil y vuelve a pulsar JUGAR.")
             }
             val part = File(dir, target.name + ".part")
             if (part.length() > m.size) part.delete()
             // A resumable transfer wins over starting a new delta.
-            val previous = dir.listFiles()?.filter { it != target && it.isFile &&
-                it.name.startsWith("sc-pack-") && it.name.endsWith(".mrpack") }?.maxByOrNull { it.lastModified() }
             if (previous != null && part.length() == 0L) {
                 val tmp = File(dir, target.name + ".delta")
                 tmp.delete()
@@ -569,7 +595,7 @@ object ScPack {
 
     /** Installs or updates the instance with FCL's own modpack tasks and waits for them, reporting progress. */
     private fun install(profile: com.tungsten.fcl.setting.Profile, mrpack: File, update: Boolean,
-                        candidate: Pair<File, File>?) {
+                        candidate: Pair<File, File>?, reuseRuntime: Boolean) {
         val modpack = ModpackHelper.readModpackManifest(mrpack.toPath(), StandardCharsets.UTF_8)
         val task: Task<*> = if (update) {
             // Not FCL's update task: it first copies the whole instance (~400 MB, 10,000+ files) to .minecraft/backup
@@ -578,7 +604,7 @@ object ScPack {
             // modpack.cfg it removes the files the new pack dropped and keeps the rest.
             val index = modpack.manifest as com.tungsten.fclcore.mod.modrinth.ModrinthManifest
             object : com.tungsten.fclcore.mod.modrinth.ModrinthInstallTask(profile.getDependency(), mrpack, modpack,
-                index, INSTANCE) {
+                index, INSTANCE, reuseRuntime) {
                 override fun execute() {
                     super.execute()
                     // FCL removed stale entries. Its completion task will obtain any missing

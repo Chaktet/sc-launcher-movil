@@ -12,7 +12,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
-import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.tungsten.fcl.R
 import com.tungsten.fcl.activity.MainActivity
 import com.tungsten.fcl.setting.Accounts
 import com.tungsten.fclcore.auth.AuthenticationException
@@ -205,16 +207,38 @@ object ScMicrosoft {
             }
         }
 
-        val close = Button(activity).apply {
+        // Reserve the top strip for navigation so the dismiss action never covers
+        // Microsoft's page or its controls, including when the keyboard is open.
+        val match = ViewGroup.LayoutParams.MATCH_PARENT
+        val wrap = ViewGroup.LayoutParams.WRAP_CONTENT
+        val unit = activity.resources.displayMetrics.density
+        val pad = (16 * unit).toInt()
+        val bar = LinearLayout(activity).apply {
+            gravity = Gravity.CENTER_VERTICAL
+            minimumHeight = (48 * unit).toInt()
+            setBackgroundColor(Color.parseColor("#081B33"))
+        }
+        bar.addView(TextView(activity).apply {
+            text = "Cuenta Microsoft"
+            setTextColor(Color.parseColor("#FFFAF0"))
+            typeface = resources.getFont(R.font.sc_sourcesans_bold)
+            textSize = 18f
+            setPadding(pad, 0, pad / 2, 0)
+        }, LinearLayout.LayoutParams(0, wrap, 1f))
+        bar.addView(Button(activity).apply {
             text = "✕  Cancelar"
             isAllCaps = false
+            typeface = resources.getFont(R.font.sc_sourcesans_semibold)
+            textSize = 16f
             setTextColor(Color.WHITE)
-            setBackgroundColor(Color.parseColor("#B22839"))
+            setBackgroundColor(Color.parseColor("#B21134"))
+            setPadding(pad, 0, pad, 0)
+            minHeight = (48 * unit).toInt()
             setOnClickListener { dialog.dismiss() }
-        }
-        val root = FrameLayout(activity)
-        root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(close, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END))
+        }, LinearLayout.LayoutParams(wrap, match))
+        val root = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(bar, LinearLayout.LayoutParams(match, wrap))
+        root.addView(web, LinearLayout.LayoutParams(match, 0, 1f))
         dialog.setContentView(root)
         // Any close without a code (back, «Cancelar», dismissed by the system) cancels the attempt; nothing is saved
         dialog.setOnDismissListener {

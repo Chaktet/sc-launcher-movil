@@ -250,6 +250,13 @@ object ScAuto {
         }
     }
 
+    // An animated backdrop would compete for CPU time with setup on software renderers.
+    // Use only the cached device classification, never create an EGL context for a repaint.
+    private val softwareGpu = Regex("SwiftShader|llvmpipe|softpipe|software rasterizer", RegexOption.IGNORE_CASE)
+
+    fun softwareGraphics(c: Context): Boolean =
+        softwareGpu.containsMatchIn(p(c).getString(K_GPU, null).orEmpty())
+
     @Synchronized
     fun gpu(c: Context): String {
         p(c).getString(K_GPU, null)?.takeIf { it.isNotBlank() }?.let { return it }

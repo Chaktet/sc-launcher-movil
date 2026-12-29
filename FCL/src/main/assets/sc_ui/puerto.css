@@ -1,5 +1,4 @@
 /* SC · Puerto de la Liga. Keep viewport sizing independent of the account screens. */
-body.home::before, body.home #cab { display:none }
 body.home #carcasa { padding:env(safe-area-inset-top,0px) env(safe-area-inset-right,0px) env(safe-area-inset-bottom,0px) env(safe-area-inset-left,0px); background:#07152a }
 #vInicio { position:relative; isolation:isolate; background:#07152a; font:550 var(--base)/1.15 var(--pk-font-body); color:var(--white) }
 #vInicio img { display:block; pointer-events:none; object-fit:contain }
@@ -146,7 +145,7 @@ border-radius: calc(var(--r)*1.28); border: 2px solid #abebff; box-shadow: inset
 .regions::-webkit-scrollbar { display:none }
 .region.off::before { background:#ffc958; box-shadow:none }
 .region.off span { color:#ffdc79 }
-#avisoError { left:var(--rail); right:var(--lado-der); bottom:8px; background:#fff4de; color:var(--pk-ink) }
+#avisoError { left:var(--rail); right:var(--lado-der); bottom:8px; background:#351e35; color:var(--pk-ink) }
 #avisoError .btn { min-height:44px }
 #avisoError div { min-width:0 }
 #dialogo { max-height:100%; overflow:auto }
@@ -161,7 +160,7 @@ border-radius: calc(var(--r)*1.28); border: 2px solid #abebff; box-shadow: inset
 
 /* Secondary pages keep the same header, rail and background. */
 .panelP { inset:max(60px,13vh) var(--lado-der) 10px calc(var(--rail) + 12px); color:var(--pk-ink); padding:8px; border-radius:14px; background:#06162de8; box-shadow:inset 0 0 0 1px #719cc894 }
-.panelP .sc2Frame { border-radius:10px; clip-path:none; box-shadow:inset 0 0 0 2px #9fc8e5 }
+.panelP .sc2Frame { border-radius:10px; clip-path:none; box-shadow:inset 0 0 0 1px var(--edge) }
 #pGaleria,.help { align-items:center; text-align:center }
 #pGaleria { justify-content:center; color:white }
 figure { width:min(100%, (100vh - max(60px,13vh) - 64px) * 1.7768) }
@@ -169,12 +168,12 @@ figure { width:min(100%, (100vh - max(60px,13vh) - 64px) * 1.7768) }
 figcaption { margin-top:6px; line-height:1.35 }
 .help { padding:16px; margin:auto; width:min(100%,660px); display:flex; flex-direction:column; gap:10px; overflow:auto; font:500 16px/1.24 var(--pk-font-body) }
 .help > * { flex:none }
-.help #verBadge { color:#28476c; font-weight:700 }
+.help #verBadge { color:#b9cde6; font-weight:700 }
 .help #verBadge::before { display:none }
 .help .ajBotones { width:min(100%,430px) }
 .ajCab { display:flex; align-items:center; justify-content:space-between; padding:0 6px; color:white }
 #sinAjustes { padding:14px; color:#fff }
-#buscar { width:min(65%,350px); min-height:44px; background:#edf7ff; clip-path:none; border-radius:8px }
+#buscar { width:min(65%,350px); min-height:44px; background:#0b223e; clip-path:none; border-radius:8px }
 .ajCol { min-width:0; padding:10px 12px; font:500 15px/1.22 var(--pk-font-body) }
 .ajCol [data-tags] { padding:2px 0 }
 .ajCol .ajCheck,.ajCol .campo,.ajCol .btn,.help .btn { min-height:44px }
@@ -183,7 +182,7 @@ figcaption { margin-top:6px; line-height:1.35 }
 .ajCol .ajBotones { align-items:center }
 .ajCol .ajBotones .campo { flex:1.3 1 0; min-width:0 }
 .ajCol #btnExtras { padding:4px 6px }
-#perfilDetalle { display:block; color:#334e74; margin:2px 0 6px; font-size:14px }
+#perfilDetalle { display:block; color:var(--pk-muted); margin:2px 0 6px; font-size:14px }
 #selRender { display:block; margin-top:4px; width:100% }
 body.cerrado .top,body.cerrado #pestanas,body.details .top,body.details #pestanas { display:none }
 body.cerrado #pCierre { inset:8px }
@@ -214,7 +213,4 @@ body.details #pCarga { position:fixed; inset:max(8px,env(safe-area-inset-top)) m
 @media(max-height:350px) {
   #pCarga.compact { padding:3px 8px }
   .compact #cargaDatos { gap:2px }
-}
-@media(prefers-reduced-motion:reduce) {
-  .sinDato > div { animation:none !important; transform:translateX(110%) }
 }

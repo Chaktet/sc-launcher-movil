@@ -22,5 +22,7 @@
 
     <style name="Theme.Splash" parent="Theme.FoldCraftLauncher">
         <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_launcher_foreground</item>
+        <item name="android:windowSplashScreenBackground">#071B34</item>
     </style>
 </resources>

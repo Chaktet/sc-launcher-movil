@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- SC Launcher (Android) · in-game menu (Codex design 27-10, approved by Felix), shown by ScMenuJuego over the game
+<!-- SC Launcher (Android) · in-game menu, shown by ScMenuJuego over the game
      instead of FCL's drawers. Every option is applied with FCL's own handler (GameMenu.scAccion via SCM). -->
 <html lang="es">
 <head>
@@ -7,49 +7,39 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <link rel="stylesheet" href="sc.css">
 <style>
-  html, body { background: transparent !important; }
-  body::before { display: none; }
-  #fuera { position: fixed; inset: 0; background: rgba(0, 0, 0, .4); }
-  #panel { position: fixed; right: 8px; top: 8px; bottom: 8px; width: min(392px, 46vw); display: flex; flex-direction: column;
-    background: var(--pk-paper); box-shadow: inset 0 0 0 3px var(--pk-ink), inset 0 0 0 5px var(--pk-tab), 0 3px 0 var(--pk-ink); clip-path: var(--pk-corner-8); padding: 4px; }
-  #cabMenu { height: 44px; flex: none; display: flex; align-items: center; justify-content: space-between; background: var(--pk-red); padding: 0 0 0 12px; box-shadow: inset 0 0 0 3px var(--pk-ink); }
-  #cabMenu h1 { font: 400 18px/24px var(--pk-font-pixel); color: var(--pk-cream); text-transform: uppercase; }
-  #btnCerrar { width: 44px; height: 44px; font: 700 22px/1 var(--pk-font-body); color: var(--pk-ink); background: var(--pk-tab); box-shadow: inset 0 0 0 3px var(--pk-ink); }
-  #tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0; flex: none; margin-top: 4px; }
-  #tabs button { height: 44px; font: 700 14px/1 var(--pk-font-body); background: var(--pk-tab); color: var(--pk-ink); box-shadow: inset 0 0 0 2px var(--pk-ink), inset 0 3px 0 rgba(255,255,255,.5); }
-  #tabs button[aria-current] { background: var(--pk-blue-deep); color: #fff; box-shadow: inset 0 0 0 2px var(--pk-ink), inset 0 -4px 0 var(--pk-gold); }
-  .seccion { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-  .seccion[hidden] { display: none; }
-  .fila { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 44px; font: 700 15px/18px var(--pk-font-body); color: var(--pk-ink); }
-  .fila.apagada { opacity: .45; }
-  .bloque { display: flex; flex-direction: column; gap: 4px; }
-  .bloque .fila { min-height: 22px; }
-  .ayudita { font: 400 12px/15px var(--pk-font-body); color: var(--pk-muted); }
-  .accion { min-height: 44px; width: 100%; display: flex; align-items: center; gap: 10px; padding: 0 14px; font: 700 15px/1 var(--pk-font-body);
-    background: var(--pk-tab); color: var(--pk-ink); box-shadow: inset 0 0 0 3px var(--pk-ink), inset 0 4px 0 rgba(255,255,255,.45); clip-path: var(--pk-corner-4); text-align: left; }
-  .accion::after { content: '▶'; margin-left: auto; font-size: 12px; }
-  .accion.azul { background: var(--pk-blue-deep); color: #fff; }
-  .accion.roja { background: var(--pk-red); color: var(--pk-cream); margin-top: auto; }
-  input[type=range] { width: 100%; height: 28px; -webkit-appearance: none; background: transparent; }
-  input[type=range]::-webkit-slider-runnable-track { height: 10px; background: var(--pk-ink); box-shadow: inset 0 0 0 2px var(--pk-ink); }
-  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 22px; height: 26px; margin-top: -8px; background: var(--pk-cream); box-shadow: inset 0 0 0 3px var(--pk-ink); }
-  input[type=range]:disabled { opacity: .45; }
-  .interruptor { position: relative; width: 64px; height: 34px; flex: none; }
-  .interruptor input { position: absolute; inset: 0; opacity: 0; margin: 0; }
-  .interruptor span { position: absolute; inset: 0; background: #B9C2CC; box-shadow: inset 0 0 0 3px var(--pk-ink); border-radius: 17px; pointer-events: none; }
-  .interruptor span::after { content: ''; position: absolute; left: 4px; top: 4px; width: 26px; height: 26px; border-radius: 50%; background: #fff; box-shadow: inset 0 0 0 3px var(--pk-ink); transition: left .15s; }
-  .interruptor input:checked + span { background: var(--pk-blue-deep); }
-  .interruptor input:checked + span::after { left: 34px; }
-  #confirma { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(0,0,0,.5); }
-  #confirma[hidden] { display: none; }
-  #confirma > div { width: min(420px, 80vw); padding: 18px; background: var(--pk-paper); box-shadow: inset 0 0 0 3px var(--pk-ink); clip-path: var(--pk-corner-8); display: flex; flex-direction: column; gap: 14px; font: 700 16px/21px var(--pk-font-body); }
-  #confirma .botones { display: flex; justify-content: flex-end; gap: 10px; }
+  html,body { background:transparent }
+  #fuera { position:fixed; inset:0; background:#020b1b70 }
+  #panel { position:fixed; inset:max(8px,env(safe-area-inset-top)) var(--lado-der) max(8px,env(safe-area-inset-bottom)) auto; width:min(475px,max(350px,47vw)); max-width:92vw; display:flex; flex-direction:column; padding:6px 12px 10px; border-radius:14px; background:var(--surface); border:1px solid var(--edge); box-shadow:0 5px 22px #0005 }
+  #cabMenu { display:flex; align-items:center; gap:8px }
+  #cabMenu img { width:34px }
+  #cabMenu h1 { flex:1; font:700 16px/1.2 var(--pk-font-pixel) }
+  #btnCerrar { width:44px; height:44px; font-size:20px; color:var(--pk-muted) }
+  #tabs { flex:none; display:grid; grid-template-columns:1.13fr repeat(3,1fr); gap:1px; background:#061629; border-radius:9px; overflow:hidden }
+  #tabs button { min-height:44px; font-weight:660; font-size:clamp(14px,1.8vw,17px); color:var(--pk-muted) }
+  #tabs [aria-current] { background:#174672; color:var(--pk-gold); box-shadow:inset 0 -3px var(--pk-gold) }
+  .seccion { min-height:0; overflow:auto; display:flex; flex-direction:column; gap:6px; padding-top:10px }
+  .seccion > * { flex:none }
+  .bloque,label.fila { border-radius:9px; padding:8px 12px; background:#153758 }
+  .fila { display:flex; justify-content:space-between; align-items:center; gap:8px; font-weight:570 }
+  label.fila { min-height:46px }
+  .bloque { padding-bottom:2px }
+  .bloque .fila span:last-child { color:var(--pk-gold); white-space:nowrap }
+  .apagada { opacity:.65 }
+  .ayudita { display:block; font-size:14px; color:var(--pk-muted); margin-bottom:4px }
+  .interruptor input { appearance:none; -webkit-appearance:none; width:40px; height:24px; display:block; border-radius:13px; background:#071c33; border:1px solid #5a89b7; padding:3px }
+  .interruptor input::before { content:""; display:block; border-radius:50%; width:16px; height:16px; background:var(--pk-muted) }
+  .interruptor input:checked { background:#0e67d1; border-color:#a8d8ff }
+  .interruptor input:checked::before { transform:translateX(16px); background:white }
+  #confirma { position:fixed; inset:0; display:grid; place-items:center; background:#020c21c9 }
+  #confirma > div { width:min(425px,92vw); max-height:96%; overflow:auto; font-size:17px; line-height:1.3; background:var(--surface); border:1px solid var(--edge); border-radius:12px; padding:18px }
+  #confirma .botones { display:flex; gap:10px; margin-top:16px }
+  #confirma button { flex:1 }
 </style>
 </head>
 <body>
 <div id="fuera"></div>
 <div id="panel" role="dialog" aria-label="Menú de juego">
-  <div id="cabMenu"><h1>Menú de juego</h1><button id="btnCerrar" type="button" aria-label="Cerrar menú">✕</button></div>
+  <div id="cabMenu"><img src="img/insignia.png" alt="SC"><h1>Menú de juego</h1><button id="btnCerrar" type="button" aria-label="Cerrar menú">✕</button></div>
   <nav id="tabs">
     <button data-s="controles" aria-current="page" type="button">Controles</button>
     <button data-s="camara" type="button">Cámara</button>
@@ -58,18 +48,18 @@
   </nav>
   <section class="seccion" id="s-controles">
     <button class="accion azul" id="btnEditar" type="button">✎ Editar botones</button>
-    <div class="bloque"><div class="fila"><span>Transparencia de los botones</span><span id="vTransp"></span></div><input id="rTransp" type="range" min="0" max="90" step="1"></div>
+    <div class="bloque"><div class="fila"><span>Transparencia de los botones</span><span id="vTransp"></span></div><input id="rTransp" aria-label="Transparencia de los botones" type="range" min="0" max="90" step="1"></div>
     <label class="fila">Ocultar botones<span class="interruptor"><input id="sOcultar" type="checkbox"><span></span></span></label>
     <button class="accion" id="btnRestaurar" type="button">↺ Restaurar botones del servidor</button>
     <label class="fila">Tocar la pantalla<br>para atacar/usar<span class="interruptor"><input id="sGestos" type="checkbox"><span></span></span></label>
   </section>
   <section class="seccion" id="s-camara" hidden>
-    <div class="bloque"><div class="fila"><span>Sensibilidad</span><span id="vSens"></span></div><input id="rSens" type="range" min="25" max="300" step="1"></div>
+    <div class="bloque"><div class="fila"><span>Sensibilidad</span><span id="vSens"></span></div><input id="rSens" aria-label="Sensibilidad de la cámara" type="range" min="25" max="300" step="1"></div>
     <label class="fila">Giroscopio<span class="interruptor"><input id="sGiro" type="checkbox"><span></span></span></label>
-    <div class="bloque" id="bGiroSens"><div class="fila"><span>Sensibilidad del giroscopio</span><span id="vGiro"></span></div><input id="rGiro" type="range" min="10" max="300" step="10"></div>
+    <div class="bloque" id="bGiroSens"><div class="fila"><span>Sensibilidad del giroscopio</span><span id="vGiro"></span></div><input id="rGiro" aria-label="Sensibilidad del giroscopio" type="range" min="10" max="300" step="10"></div>
   </section>
   <section class="seccion" id="s-imagen" hidden>
-    <div class="bloque"><div class="fila"><span>Calidad de imagen</span><span id="vCal"></span></div><input id="rCal" type="range" min="25" max="100" step="1"><span class="ayudita">menos = más fluido</span></div>
+    <div class="bloque"><div class="fila"><span>Calidad de imagen</span><span id="vCal"></span></div><input id="rCal" aria-label="Calidad de imagen" type="range" min="25" max="100" step="1"><span class="ayudita">menos = más fluido</span></div>
     <label class="fila">Mostrar FPS<span class="interruptor"><input id="sFps" type="checkbox"><span></span></span></label>
     <label class="fila">Mostrar memoria<span class="interruptor"><input id="sMem" type="checkbox"><span></span></span></label>
   </section>
@@ -79,7 +69,7 @@
     <button class="accion roja" id="btnSalir" type="button">⇥ Salir del juego</button>
   </section>
 </div>
-<div id="confirma" hidden><div><span id="confTexto"></span><div class="botones"><button class="btn" id="confNo" type="button">Cancelar</button><button class="btn btnAzul" id="confSi" type="button">Sí</button></div></div></div>
+<div id="confirma" role="dialog" aria-modal="true" aria-labelledby="confTexto" hidden><div><span id="confTexto"></span><div class="botones"><button class="btn" id="confNo" type="button">Cancelar</button><button class="btn btnAzul" id="confSi" type="button">Sí</button></div></div></div>
 <script>
 (function () {
   'use strict'

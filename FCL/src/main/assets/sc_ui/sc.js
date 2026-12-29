@@ -83,6 +83,9 @@
     if (err) { $('npError').textContent = err; $('npError').hidden = false; return }
     $('npNombre').blur(); pintarCuenta()
   }
+  $('npNombre').oninput = () => {
+    if (/^[A-Za-z0-9_]{3,16}$/.test($('npNombre').value.trim())) $('npError').hidden = true
+  }
   $('npEntrar').onclick = entrarNP
   $('npNombre').addEventListener('keydown', (e) => { if (e.key === 'Enter') entrarNP() })
   $('cuentaFicha').onclick = () => { mostrar('vCuenta'); $('btnCuentaVolver').hidden = false }
@@ -196,7 +199,7 @@
   let foreground = !enApp, powerSaver = false, pendingLaunch = false
   function syncHarbor() {
     if (!setHarbor) return
-    const enabled = foreground && !document.hidden && !pendingLaunch && !powerSaver &&
+    const enabled = foreground && !document.hidden && !pendingLaunch && !powerSaver && !estado.graficaSoftware &&
       !reduced.matches && $('chkMovimiento').checked && !$('chkBateria').checked &&
       !$('vInicio').hidden && !$('pJugar').hidden && $('pCierre').hidden &&
       $('velo').hidden && $('avisoError').hidden && canLaunch() && !document.querySelector('.sc-opening')

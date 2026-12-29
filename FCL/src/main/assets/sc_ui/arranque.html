@@ -3,88 +3,48 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<!-- SC: «Minecraft is starting» screen (ScArranque). Codex design approved by Felix 28-10; sizes in CSS px of an 870x400
-     canvas scaled uniformly to the screen (ficha-arranque.md). Nothing here is clickable. Since 0.1.25 (phase 2a of
-     docs/PLAN-ARRANQUE-RAPIDO.md) ScArranque calls window.scArranque() with the real start phases read from the game's
-     output: the support line shows the stage, the bar the progress and #lento the time left from this phone's
-     previous start of the same profile and pack (no countdown without one, or once it is passed). -->
+<link rel="stylesheet" href="sc.css">
+<link rel="stylesheet" href="puerto.css">
 <style>
-@font-face { font-family: 'Silkscreen'; src: url('fonts/Silkscreen-Regular.woff2') format('woff2'); font-weight: 400; }
-@font-face { font-family: 'Source Sans 3'; src: url('fonts/SourceSans3.woff2') format('woff2'); font-weight: 200 900; }
-:root {
-  --rojo: #B22839; --rojo-osc: #6E1B2C; --rojo-filo: #CE4050; --tinta: #16233E;
-  --crema: #F6F0DE; --papel: #FFFCF2; --celeste: #A8CEEE;
-  --esq: polygon(8px 0, calc(100% - 8px) 0, calc(100% - 8px) 4px, calc(100% - 4px) 4px, calc(100% - 4px) 8px, 100% 8px,
-    100% calc(100% - 8px), calc(100% - 4px) calc(100% - 8px), calc(100% - 4px) calc(100% - 4px), calc(100% - 8px) calc(100% - 4px),
-    calc(100% - 8px) 100%, 8px 100%, 8px calc(100% - 4px), 4px calc(100% - 4px), 4px calc(100% - 8px), 0 calc(100% - 8px),
-    0 8px, 4px 8px, 4px 4px, 8px 4px);
-}
-* { box-sizing: border-box; margin: 0; padding: 0; }
-html, body { width: 100%; height: 100%; overflow: hidden; background: var(--rojo-osc); pointer-events: none;
-  -webkit-user-select: none; user-select: none; }
-#lienzo { position: absolute; left: 0; top: 0; width: 870px; height: 400px; transform-origin: 0 0; visibility: hidden;
-  background: var(--rojo); box-shadow: inset 0 4px 0 var(--rojo-filo), inset 0 -6px 0 var(--rojo-osc);
-  font-family: 'Source Sans 3', sans-serif; color: var(--tinta); }
-.abs { position: absolute; }
-.esq { clip-path: var(--esq); }
-.filete { position: absolute; border: 2px solid var(--celeste); }
-#marco { left: 56px; top: 14px; width: 798px; height: 356px; background: var(--tinta); }
-#marcoCrema { left: 59px; top: 17px; width: 792px; height: 350px; background: var(--crema); }
-#marcoFilete { left: 63px; top: 21px; width: 784px; height: 342px; }
-#arte { left: 65px; top: 23px; width: 780px; height: 338px; object-fit: cover; object-position: 50% 63%; }
-#sello { left: 80px; top: 35px; width: 64px; height: 64px; object-fit: contain; image-rendering: pixelated;
-  filter: drop-shadow(2px 3px 0 var(--tinta)); }
-#panel { left: 76px; top: 126px; width: 380px; height: 166px; background: var(--tinta); }
-#panelPapel { left: 79px; top: 129px; width: 374px; height: 160px; background: var(--papel); }
-#panelFilete { left: 82px; top: 132px; width: 368px; height: 154px; }
-#titulo { left: 94px; top: 146px; width: 344px; height: 30px; font: 400 23px/30px 'Silkscreen', monospace; white-space: nowrap; }
-#apoyo { left: 96px; top: 188px; width: 344px; height: 23px; font-weight: 500; font-size: 18px; line-height: 23px; white-space: nowrap; }
-#lento { left: 96px; top: 219px; width: 344px; height: 19px; font-weight: 600; font-size: 15px; line-height: 19px;
-  white-space: nowrap; visibility: hidden; }
-#lento.si { visibility: visible; }
-#lente { left: 96px; top: 246px; width: 30px; height: 30px; border: 3px solid var(--tinta); border-radius: 50%;
-  background: linear-gradient(to bottom, #B22839 0 44%, #16233E 44% 57%, #F6F0DE 57% 100%); }
-#lente::before { content: ''; position: absolute; inset: -7px; border: 2px solid var(--celeste); border-radius: 50%;
-  transform-origin: center; animation: pulso 1800ms ease-in-out infinite; }
-#lente::after { content: ''; position: absolute; left: 7px; top: 7px; width: 10px; height: 10px;
-  border: 2px solid var(--tinta); border-radius: 50%; background: var(--papel); }
-@keyframes pulso { 0%, 100% { transform: scale(.85); opacity: .45; } 50% { transform: scale(1.15); opacity: 1; } }
-@media (prefers-reduced-motion: reduce) { #lente::before { animation: none; transform: scale(1); opacity: .7; } }
-#reloj { left: 144px; top: 244px; width: 100px; height: 30px; font-weight: 700; font-size: 22px; line-height: 30px;
-  font-variant-numeric: tabular-nums; }
-#barra { left: 244px; top: 252px; width: 194px; height: 18px; background: var(--tinta); }
-#barraFondo { left: 247px; top: 255px; width: 188px; height: 12px; background: var(--papel); }
-#barraLlena { left: 247px; top: 255px; width: 0; height: 12px; background: var(--rojo); transition: width 250ms linear; }
-#consejoMarco { left: 76px; top: 320px; width: 758px; height: 36px; background: var(--tinta); }
-#consejoCrema { left: 78px; top: 322px; width: 754px; height: 32px; background: var(--crema); }
-#consejo { left: 90px; top: 326px; width: 730px; height: 24px; font-weight: 600; font-size: 15px; line-height: 24px;
-  white-space: nowrap; transition: opacity 120ms ease-in-out; }
-#consejo.fuera { opacity: 0; }
-#pie { left: 56px; top: 374px; width: 798px; height: 20px; font-size: 15px; line-height: 20px; text-align: center; color: var(--crema); }
+  #lienzo { position:fixed; inset:0; isolation:isolate; display:flex; align-items:center; padding-inline:6vw }
+  .launch { width:clamp(300px,44vw,650px); display:flex; flex-direction:column; gap:clamp(8px,3.5vh,48px) }
+  #sello { width:clamp(54px,14vh,112px) }
+  .brand,.phase { display:flex; align-items:center; gap:12px }
+  #titulo { font-size:clamp(18px,2.45vw,34px); text-shadow:0 2px #30547a; line-height:1.2 }
+  #panel { padding:clamp(12px,2vh,26px); font-weight:650; font-size:clamp(15px,1.8vw,24px) }
+  .phase { justify-content:space-between }
+  #reloj { color:var(--pk-gold); white-space:nowrap; font-variant-numeric:tabular-nums }
+  #barraFondo { height:clamp(14px,2.5vh,24px); margin-top:10px }
+  #lento { display:none; color:var(--pk-muted); margin-top:8px; font-size:.9em }
+  #lento.si { display:block }
+  #consejo { font-weight:620; font-size:clamp(14px,1.7vw,23px); min-height:3.6em; line-height:1.2; text-shadow:0 1px 3px #030d21; transition:opacity .12s }
+  #consejo.fuera { opacity:0 }
+  #pie { color:var(--pk-muted); text-shadow:0 1px 3px #030d21; font-size:clamp(13px,1.5vw,20px) }
+  @media(max-height:300px) {
+    .launch { gap:7px; width:60vw; background:#081b33c9; border-radius:12px; padding:8px }
+    #sello { width:40px }
+    #panel { padding:8px }
+    #titulo { font-size:16px }
+    #consejo { font-size:13px }
+  }
+  @media(prefers-reduced-motion:reduce) { #consejo { transition:none } }
 </style>
 </head>
 <body>
 <div id="lienzo">
-  <div id="marco" class="abs esq"></div>
-  <div id="marcoCrema" class="abs esq"></div>
-  <div id="marcoFilete" class="filete"></div>
-  <img id="arte" class="abs" src="img/valle.webp" alt="">
-  <img id="sello" class="abs" src="img/sello.png" alt="">
-  <div id="panel" class="abs esq"></div>
-  <div id="panelPapel" class="abs esq"></div>
-  <div id="panelFilete" class="filete"></div>
-  <h1 id="titulo" class="abs">ABRIENDO MINECRAFT</h1>
-  <div id="apoyo" class="abs">Cargando los mods y el mundo del servidor…</div>
-  <div id="lento" class="abs">Va más lento de lo normal; no cierres la app</div>
-  <div id="lente" class="abs"></div>
-  <div id="reloj" class="abs">0 s</div>
-  <div id="barra" class="abs"></div>
-  <div id="barraFondo" class="abs"></div>
-  <div id="barraLlena" class="abs"></div>
-  <div id="consejoMarco" class="abs esq"></div>
-  <div id="consejoCrema" class="abs esq"></div>
-  <div id="consejo" class="abs"></div>
-  <div id="pie" class="abs">La primera vez tarda más; las siguientes, menos.</div>
+  <div class="sc-scene accountArt" aria-hidden="true">
+    <div class="sc-world"><div class="sc-companion"><img src="img/squirtle.webp" alt=""></div></div>
+  </div>
+  <section class="launch">
+    <header class="brand"><img id="sello" src="img/insignia.png" alt="SC"><h1 id="titulo" class="pixel">Abriendo Minecraft</h1></header>
+    <section id="panel" class="sc2Frame">
+      <div class="phase"><span id="apoyo">Cargando los mods y el mundo del servidor…</span><span id="reloj">0 s</span></div>
+      <div id="barraFondo"><div id="barraLlena"></div></div>
+      <div id="lento">Va más lento de lo normal; no cierres la app</div>
+    </section>
+    <div id="consejo"></div>
+    <div id="pie">La primera vez tarda más; las siguientes, menos.</div>
+  </section>
 </div>
 <script>
 (function () {
@@ -94,16 +54,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--rojo
     'En Ajustes puedes dejar el modpack en automático o elegir SuperLite, Lite o PRO.',
     'Consejo: si el juego va lento, baja la Calidad de imagen en el menú del juego (Imagen).'
   ];
-  var lienzo = document.getElementById('lienzo');
-  function encajar() {
-    // Android can include the unscaled canvas in innerWidth and innerHeight on narrow screens.
-    var viewport = document.documentElement;
-    var w = viewport.clientWidth, h = viewport.clientHeight, s = Math.min(w / 870, h / 400);
-    lienzo.style.transform = 'translate(' + (w - 870 * s) / 2 + 'px,' + (h - 400 * s) / 2 + 'px) scale(' + s + ')';
-  }
-  window.addEventListener('resize', encajar);
-  encajar();
-
   // optional ?desde=<ms already elapsed>, to keep counting from the same instant if the page is ever recreated
   var m = /[?&]desde=(\d+)/.exec(location.search);
   var inicio = Date.now() - (m ? Math.max(0, parseInt(m[1], 10)) : 0);
@@ -151,7 +101,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--rojo
     if (estado) {
       var p = progreso(Date.now() - inicio);
       apoyo.textContent = texto(estado.marcas || {});
-      llena.style.width = Math.round(188 * p.frac) + 'px';
+      llena.style.width = (100 * p.frac) + '%';
       if (p.quedan >= 0) lento.textContent = p.quedan < 3000 ? 'Ya casi está' : 'Quedan unos ' + duracion(p.quedan);
       else if (p.tarde) lento.textContent = 'Va más lento que la última vez; no cierres la app';
       else if (estado.primera) lento.textContent = 'La primera vez tarda más; no cierres la app';
@@ -170,7 +120,6 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: var(--rojo
   }
   tic();
   setInterval(tic, 250);
-  document.fonts.ready.then(function () { lienzo.style.visibility = 'visible'; });
 })();
 </script>
 </body>

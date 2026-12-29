@@ -243,6 +243,15 @@ await ev(`document.getElementById('btnNoPremium').click()`)
 await sleep(800)
 comprueba(await visible('#npNombre'), 'No Premium shows the name field')
 shot('ui-2-no-premium')
+const sceneReady = await ev(`(() => {
+  const v = document.getElementById('vNoPremium')
+  return !v.hidden && !document.getElementById('npEntrar').disabled &&
+    !document.querySelector('#cab #lente') && document.querySelectorAll('img[src*="valle."]').length === 0
+})()`)
+comprueba(sceneReady, 'the account flow uses the new port shell')
+const cpuDrawing = await ev("JSON.parse(SC.estado()).graficaSoftware")
+comprueba(typeof cpuDrawing === 'boolean', 'graphics policy available before switching views')
+console.log('Renderer uses software drawing:', cpuDrawing)
 await ev(`(() => { const i = document.getElementById('npNombre'); i.value = 'PruebaCI'; document.getElementById('npEntrar').click() })()`)
 await sleep(6000) // estado.json + novedades from the real server
 comprueba(await visible('#vInicio'), 'after entering the name the main screen is shown')
@@ -251,6 +260,10 @@ const regiones = await ev(`document.querySelectorAll('#listaRegiones .region').l
 comprueba(regiones >= 1, `regions online loaded from estado.json (${regiones})`)
 const novedad = await ev(`document.getElementById('novTitulo').textContent`)
 comprueba(novedad && novedad !== 'Novedades del servidor', `latest news title loaded: «${novedad}»`)
+comprueba(await visible('#btnJugar') && await visible('#vInicio .sc-world'), 'port and play are visible together')
+if (cpuDrawing) {
+  comprueba(!(await visible('#vInicio .scBreeze')), 'CPU rendering keeps the port static')
+}
 shot('ui-3-inicio')
 
 await ev(`document.querySelector('[data-p=ajustes]').click()`)
@@ -259,6 +272,18 @@ const renders = await ev(`document.querySelectorAll('#selRender option').length`
 comprueba(renders >= 1, `settings list the renderers (${renders})`)
 comprueba((await ev(`document.getElementById('ajCuenta').textContent`)).startsWith('PruebaCI'), 'settings show the account')
 shot('ui-4-ajustes')
+const filterSettings = async query => ev(`(() => {
+  const field = document.getElementById('buscar')
+  field.value = ${JSON.stringify(query)}
+  field.dispatchEvent(new Event('input', { bubbles: true }))
+})()`)
+await filterSettings('MÁPA')
+comprueba(await visible('#btnExtras') && !(await visible('#selRender')), 'settings search filters options without accents')
+shot('ui-4-buscar')
+await filterSettings('zz-no-such-option')
+comprueba(await visible('#sinAjustes') && !(await visible('#btnExtras')), 'empty search explains how to recover')
+await filterSettings('')
+comprueba(await visible('#selRender') && await visible('#btnExtras'), 'clearing search restores settings')
 
 // ---- Phase 3: JUGAR installs the real server modpack, then a newly published pack is applied by itself ----
 

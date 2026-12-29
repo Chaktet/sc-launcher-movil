@@ -95,7 +95,7 @@ object ScArranque {
         gama = runCatching { ScAuto.gama(activity) }.getOrDefault("x")
         siguiendo = true
         val wv = WebView(activity)
-        wv.setBackgroundColor(Color.parseColor("#6E1B2C"))
+        wv.setBackgroundColor(Color.parseColor("#071B34"))
         wv.settings.apply {
             javaScriptEnabled = true
             allowFileAccess = false

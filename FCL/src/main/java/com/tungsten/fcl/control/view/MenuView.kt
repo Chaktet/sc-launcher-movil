@@ -48,6 +48,7 @@ class MenuView @JvmOverloads constructor(
     private lateinit var gameMenu: GameMenu
 
     private var isGif = false
+    private var scEmblem = false
     private var pressed = false
 
     private var icon: Bitmap? = null
@@ -118,12 +119,14 @@ class MenuView @JvmOverloads constructor(
                 })
         }
         if (!isGif && icon == null) {
-            // SC: our lens instead of the FCL logo (Codex design 27-10)
-            icon = androidx.core.content.ContextCompat.getDrawable(context, R.drawable.sc_menu_lente)?.let { d ->
-                android.graphics.Bitmap.createBitmap(192, 192, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
-                    d.setBounds(0, 0, 192, 192); d.draw(android.graphics.Canvas(b))
-                }
-            } ?: BitmapFactory.decodeResource(context.resources, R.drawable.img_app)
+            // Share the home emblem and keep the player's own PNG or GIF above.
+            val options = BitmapFactory.Options().apply { inSampleSize = 2 }
+            icon = runCatching {
+                context.assets.open("sc_ui/img/insignia.png").use { BitmapFactory.decodeStream(it, null, options) }
+            }.getOrNull() ?: BitmapFactory.decodeResource(context.resources, R.mipmap.ic_launcher_foreground)
+            strokePaint.color = Color.parseColor("#5591BE")
+            iconPaint.isFilterBitmap = true
+            scEmblem = true
         }
     }
 
@@ -136,9 +139,9 @@ class MenuView @JvmOverloads constructor(
         val srcRect = srcRect ?: return
         val destRect = destRect ?: return
         if (pressed) {
-            areaPaint.color = context.getColor(R.color.ui_bg_color)
+            areaPaint.color = if (scEmblem) Color.parseColor("#194EA5") else context.getColor(R.color.ui_bg_color)
         } else {
-            areaPaint.color = Color.TRANSPARENT
+            areaPaint.color = if (scEmblem) Color.parseColor("#DE081B33") else Color.TRANSPARENT
         }
         val radius = (measuredWidth shr 1).toFloat()
         canvas.drawCircle(radius, radius, radius - ConvertUtils.dip2px(context, 1f), strokePaint)

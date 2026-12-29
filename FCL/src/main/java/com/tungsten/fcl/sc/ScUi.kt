@@ -71,7 +71,7 @@ object ScUi {
             WebView.setWebContentsDebuggingEnabled(true)
         }
         val wv = WebView(activity)
-        wv.setBackgroundColor(Color.parseColor("#B22839"))
+        wv.setBackgroundColor(Color.parseColor("#071B34"))
         wv.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true

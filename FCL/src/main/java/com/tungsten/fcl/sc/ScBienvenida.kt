@@ -38,7 +38,7 @@ class ScBienvenida(private val activity: SplashActivity) {
         alEmpezar = empezar
         if (webView != null) return
         val wv = WebView(activity)
-        wv.setBackgroundColor(Color.parseColor("#B22839"))
+        wv.setBackgroundColor(Color.parseColor("#071B34"))
         wv.settings.apply {
             javaScriptEnabled = true
             allowFileAccess = false

@@ -68,9 +68,13 @@ class SplashActivity : FCLActivity() {
         binding = ActivitySplashBinding.inflate(layoutInflater)
         sharedPreferences = getSharedPreferences("launcher", MODE_PRIVATE)
         setContentView(binding.root)
-        ImageUtil.loadInto(
-            binding.background, ThemeEngine.getInstance().getTheme().getBackground(this)
-        )
+        // Match the system splash while the first WebView is loading. The advanced
+        // FCL theme is independent and its artwork need not be decoded on this path.
+        if (ScBienvenida.ACTIVO) {
+            binding.background.setBackgroundColor(android.graphics.Color.parseColor("#071B34"))
+        } else {
+            ImageUtil.loadInto(binding.background, ThemeEngine.getInstance().getTheme().getBackground(this))
+        }
         // SC: first start in our own page (ScBienvenida): «Empezar» accepts the rules and the licence, then permission
         // and the components follow with our progress bar; FCL's welcome, agreement and storage notice are not shown
         if (ScBienvenida.ACTIVO &&

@@ -92,6 +92,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         o.put("perfilInstalado", ScPack.installedProfile(activity))
         o.put("avisos", ScAvisos.activo(activity))
         o.put("bateria", ScAuto.batterySaver(activity))
+        o.put("graficaSoftware", ScAuto.softwareGraphics(activity))
         if ((activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             o.put("gpuDetectada", ScAuto.gpu(activity).isNotBlank())
         }

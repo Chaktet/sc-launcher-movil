@@ -8,8 +8,8 @@
   function ajusta() {
     const w = window.innerWidth, h = window.innerHeight, b = document.body
     if (!b || !w || !h) return
-    // The port adapts directly to the viewport. Legacy screens keep their reference size.
-    const port = b.classList.contains('home') && !b.classList.contains('details') && !b.classList.contains('cerrado')
+    // The port adapts directly to the viewport. Only details and recovery use the reference size.
+    const port = !b.classList.contains('details') && !b.classList.contains('cerrado')
     const s = port ? 1 : Math.max(MIN, Math.min(1, w / REF_W, h / REF_H))
     if (s >= 1) { b.style.removeProperty('width'); b.style.removeProperty('height'); b.style.removeProperty('transform'); return }
     b.style.width = (w / s) + 'px'

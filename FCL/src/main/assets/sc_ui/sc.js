@@ -108,11 +108,9 @@
   // Not enough memory for the chosen modpack: warned once per app start before playing (ScMemoria)
   let avisoMemoriaVisto = false
   const canLaunch = () => $('zonaProgreso').hidden && $('pCarga').hidden
-  function acceptMemoryWarning(profile) {
+  function acceptMemoryWarning() {
     if (!canLaunch()) return
     avisoMemoriaVisto = true
-    // Perfil is applied synchronously by ScBridge. Keep the choice and launch together.
-    if (profile) SC.ajuste('perfil', profile)
     launch()
   }
   function launch() {
@@ -125,14 +123,7 @@
     estado = leerEstado()
     const aviso = ((estado.ram || {}).pack || {}).aviso
     if (!aviso || avisoMemoriaVisto) return launch()
-    const manual = estado.perfilAuto ? ' Si aceptas el cambio, se desactivará el ajuste automático.' : ''
-    if (estado.perfil === 'pro' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso + manual, 'Jugar igual', 'Equilibrar', () => acceptMemoryWarning('movil'), acceptMemoryWarning)
-    } else if (estado.perfil === 'movil' && estado.ram.auto) {
-      dialogo('Poca memoria', aviso + manual, 'Jugar igual', 'Ahorrar memoria', () => acceptMemoryWarning('lite'), acceptMemoryWarning)
-    } else {
-      dialogo('Poca memoria', aviso, 'Cancelar', 'Jugar igual', acceptMemoryWarning)
-    }
+    dialogo('Poca memoria', aviso, 'Abrir Ajustes', 'Jugar igual', acceptMemoryWarning, () => pestana('ajustes'))
   }
   function repair() {
     if (canLaunch()) SC.reparar()

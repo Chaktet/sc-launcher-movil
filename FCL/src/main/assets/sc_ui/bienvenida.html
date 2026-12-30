@@ -39,7 +39,8 @@
     #pie { right:8px; bottom:8px; gap:5px; padding-inline:7px; font-size:12px }
     #bvPie { font-size:12px }
   }
-  @media(max-width:485px) {
+  @media(max-width:565px) {
+    #bvCuerpo { width:min(330px,69vw) }
     #pie { position:static; align-self:flex-start }
   }
 </style>
@@ -118,7 +119,14 @@
       const file = (detalle || '').replace(/\s+\(\d+\/\d+\)$/, '')
       updateDetail('Primera preparación · ' + hechos + ' de ' + total + t + (detalle ? ' · ' + detalle : ''), 'progress:' + file)
     },
-    listo () { $('bvPista').setAttribute('aria-valuenow', '100'); $('bvPista').classList.remove('sinDato'); $('bvRelleno').style.width = '100%'; $('bvPct').textContent = '100 %'; $('bvEtapa').textContent = 'Todo listo para empezar' },
+    listo () {
+      $('bvPista').setAttribute('aria-valuenow', '100')
+      $('bvPista').classList.remove('sinDato')
+      $('bvRelleno').style.width = '100%'
+      $('bvPct').textContent = '100 %'
+      $('bvEtapa').textContent = 'Todo listo para empezar'
+      $('btnEmpezar').textContent = 'Abriendo…'
+    },
     error (texto) {
       inicio = 0
       $('bvPista').removeAttribute('aria-valuenow')

@@ -171,7 +171,7 @@ figcaption { margin-top:6px; line-height:1.35 }
 .help #verBadge { color:#b9cde6; font-weight:700 }
 .help #verBadge::before { display:none }
 .help .ajBotones { width:min(100%,430px) }
-.ajCab { display:flex; align-items:center; justify-content:space-between; padding:0 6px; color:white }
+.ajCab { display:flex; gap:14px; align-items:center; justify-content:space-between; padding:0 6px; color:white }
 #sinAjustes { padding:14px; color:#fff }
 #buscar { width:min(65%,350px); min-height:44px; background:#0b223e; clip-path:none; border-radius:8px }
 .ajCol { min-width:0; padding:10px 12px; font:500 15px/1.22 var(--pk-font-body) }

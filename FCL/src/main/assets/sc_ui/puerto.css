@@ -165,7 +165,7 @@ border-radius: calc(var(--r)*1.28); border: 2px solid #abebff; box-shadow: inset
 @media(max-height:277px) {
   #dialogo.conExtras.needsMic { padding-block:2px; row-gap:1px }
   .conExtras.needsMic #extras { row-gap:1px }
-  .conExtras.needsMic #dlgTexto { display:none }
+  .conExtras.needsMic #dlgTexto { grid-row:3; padding-bottom:4px }
 }
 
 /* Secondary pages keep the same header, rail and background. */

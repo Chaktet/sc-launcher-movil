@@ -485,6 +485,7 @@
     const parada = !!o.descarga && ahora - carga.cambio > 60000
     const title = parada ? 'La descarga no avanza' : o.titulo || 'Preparando…'
     const short = title.replace(/^Descomprimiendo el modpack.*/, 'Descomprimiendo')
+      .replace(/^(Comprobando|Descargando) archivos$/, '$1')
       .replace(/^Terminando la descarga .*/, 'Terminando la descarga')
       .replace(/^Se cortó la conexión · reintentando en (\d+ s).*/, 'Reintentando en $1')
       .replace(/^La conexión se cortó.*/, 'Reconectando…')

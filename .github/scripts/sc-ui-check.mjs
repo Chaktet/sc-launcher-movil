@@ -231,7 +231,8 @@ for (let s = 0; s < 60 && !errMs; s += 2) {
     errMs = await ev(`document.getElementById('dlgTexto').textContent`)
   }
 }
-const logMs = execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString().split('\n').filter((l) => /SC: Microsoft|AADSTS|invalid_grant/.test(l)).slice(0, 5).join(' | ')
+const logMs = execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString().split('\n')
+  .flatMap(line => line.match(/AADSTS\d+|invalid_grant|invalid_request/g) || []).join(' ')
 await sleep(1200)
 shot('ui-1c-microsoft-respuesta')
 comprueba(errMs.startsWith('Vuelve a iniciar sesión') && !/AADSTS|Trace ID|Correlation ID|invalid_/i.test(errMs),

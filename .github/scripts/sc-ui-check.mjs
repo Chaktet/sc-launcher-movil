@@ -649,14 +649,33 @@ comprueba(scLog().includes('Advanced test cancellation requested') && openings()
 await ev(`SC.avanzado()`)
 await sleep(1600)
 comprueba(openings().length === 3 && openings().at(-1)[2] === String(!originalDark), 'reopen after cancelled decode')
+// The system mode command can return before the app receives its configuration.
+// Match a new, timestamped native completion. Keep the 1800 ms drawing budget
+// independent of the bounded time needed to deliver the command and read logcat.
+function newThemeResult(prior, log, dark) {
+  const fresh = log.split('\n').filter(line => !prior.has(line))
+  const requested = fresh.findLastIndex(line => line.includes('Advanced requesting artwork'))
+  if (requested < 0) return null
+  for (const line of fresh.slice(requested + 1)) {
+    const m = line.match(/Advanced shown success=(true|false) ms=(\d+) dark=(true|false) opening=false/)
+    if (m && m[3] === String(dark)) return { success: m[1] === 'true', ms: Number(m[2]) }
+  }
+  return null
+}
 for (const dark of [originalDark, !originalDark, originalDark]) {
   adb('dumpsys', 'gfxinfo', pkg, 'reset')
-  const prior = scLog().split('Advanced shown').length
+  const prior = new Set(scLog().split('\n'))
+  const deadline = Date.now() + 5000
   await night(dark)
-  const records = scLog().split('Advanced shown')
-  const last = records.at(-1)
-  comprueba(records.length > prior && last.includes('success=true') && last.includes('dark=' + dark),
-    `native theme dark=${dark} in ${last.match(/ms=(\d+)/)?.[1]} ms`)
+  let result = null
+  while (!result && Date.now() < deadline) {
+    result = newThemeResult(prior, scLog(), dark)
+    if (!result) await sleep(250)
+  }
+  const resumed = adb('dumpsys', 'activity', 'activities').split('\n').some(l => /ResumedActivity.*MainActivity/.test(l))
+  const mode = adb('cmd', 'uimode', 'night').trim().split(/\s+/).at(-1)
+  comprueba(result?.success && result.ms <= 1800 && resumed && mode === (dark ? 'yes' : 'no'),
+    `native theme dark=${dark} in ${result?.ms ?? 'missing'} ms (foreground=${resumed}, mode=${mode})`)
   writeFileSync(`evidence/advanced-${dark ? 'dark' : 'light'}-gfx.txt`, adb('dumpsys', 'gfxinfo', pkg).split('\n')
     .filter(l => /Janky frames|frames rendered|percentile|Slow UI thread|Missed Vsync/i.test(l)).join('\n') + '\n')
 }
@@ -963,6 +982,8 @@ if (COMPLETA) {
   adb('sh', '-c', `"sed -i '/^lang:/d' '${opts}' && echo lang:de_de >> '${opts}'"`)
   comprueba(adb('cat', `'${opts}'`).split(/\r?\n/).includes('lang:de_de'), 'test selected German in the game')
 }
+const priorScan = new Set(scLog().split('\n'))
+const hasCobblemon = adb('ls', `'${run}/mods'`).split('\n').some(name => /^Cobblemon-fabric-.*\.jar$/i.test(name))
 sampleRam('before-play')
 await play()
 let jvm = false
@@ -975,6 +996,8 @@ const tJuego = Date.now()
 const launcherReleased = () => scLog().includes('Game active, launcher page released')
 const releasedAtLaunch = launcherReleased()
 sampleRam('start-game')
+comprueba(hasCobblemon && scLog().split('\n').some(line => !priorScan.has(line) &&
+  line.includes('Fabric descriptor read directly')), 'Cobblemon Fabric descriptor read directly during this launch')
 const logcat = () => execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString()
 if (EXTRAS) comprueba(/SC-performance.*Battery limit requested: true/.test(logcat()), 'battery cap reaches the launch arguments')
 const leeLog = () => adb('sh', '-c', `"tail -c 200000 '${run}/logs/latest.log' 2>/dev/null"`)
@@ -1026,7 +1049,7 @@ for (let m = 1; m <= minutos && !caida; m++) {
     const current = startupSample()
     if (current) lineas = current
     const last = lineas.trim().split('\n').filter(l => l.includes('c=SC-47')).at(-1) || ''
-    if ((/[?&]s=\d+(&|$)/.test(last) && /[?&]l=\d+(&|$)/.test(last)) ||
+    if ((/[?&]s=\d+(&|$)/.test(last) && /[?&]l=\d+(&|$)/.test(last) && /SC arranque: fotograma /.test(lineas)) ||
         EXTRAS || COMPLETA || attempt >= 30) break
     await sleep(5000)
   }
@@ -1034,6 +1057,11 @@ for (let m = 1; m <= minutos && !caida; m++) {
   const phases = lineas.trim().split('\n').filter(l => l.includes('c=SC-47')).map(l => l.replace(/.*SC arranque: /, '').trim())
   const ultima = phases.at(-1) || ''
   const frame = phases.find(l => l.startsWith('fotograma '))
+  comprueba(Boolean(frame), 'the game reached its first frame before the background recovery test')
+  if (frame && !caida) {
+    await sleep(2000) // allow the 250 ms native loading screen fade to finish
+    sampleRam('game-after-frame')
+  }
   const frameTime = frame && new URLSearchParams(frame.slice('fotograma '.length)).get('d')
   const seconds = Number(frameTime)
   const step = seconds < 60 ? 5 : seconds < 300 ? 20 : 60

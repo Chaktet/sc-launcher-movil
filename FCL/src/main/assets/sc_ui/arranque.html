@@ -40,10 +40,10 @@
     <section id="panel" class="sc2Frame">
       <div class="phase"><span id="apoyo">Cargando los mods y el mundo del servidor…</span><span id="reloj">0 s</span></div>
       <div id="barraFondo"><div id="barraLlena"></div></div>
-      <div id="lento">Va más lento de lo normal; no cierres la app</div>
+      <div id="lento">Va más lento de lo normal. No cierres la app.</div>
     </section>
     <div id="consejo"></div>
-    <div id="pie">La primera vez tarda más; las siguientes, menos.</div>
+    <div id="pie">La primera carga puede tardar unos minutos.</div>
   </section>
 </div>
 <script>
@@ -62,10 +62,15 @@
   // what ScArranque knows: ms since the game activity opened per phase (l mods found, s screens checked, k resource
   // reload, d first frame), the mod count, first start, and hist = the same phases of this phone's previous start
   var estado = null;
-  window.scArranque = function (o) { estado = o; inicio = Date.now() - o.ahora; tic(); };
+  window.scArranque = function (o) {
+    estado = o;
+    document.getElementById('pie').hidden = !o.primera;
+    inicio = Date.now() - o.ahora;
+    tic();
+  };
   function texto(M) {
     if (!M.l) return 'Arrancando Java…';
-    if (!M.s) return (estado.primera ? 'Primera vez: preparando ' : 'Cargando ') + (estado.mods || 'los') + ' mods…';
+    if (!M.s) return (estado.primera ? 'Preparando ' : 'Cargando ') + (estado.mods || 'los') + ' mods…';
     if (!M.k) return 'Preparando el juego…';
     return 'Cargando Pokémon y texturas…';
   }
@@ -103,9 +108,9 @@
       apoyo.textContent = texto(estado.marcas || {});
       llena.style.width = (100 * p.frac) + '%';
       if (p.quedan >= 0) lento.textContent = p.quedan < 3000 ? 'Ya casi está' : 'Quedan unos ' + duracion(p.quedan);
-      else if (p.tarde) lento.textContent = 'Va más lento que la última vez; no cierres la app';
-      else if (estado.primera) lento.textContent = 'La primera vez tarda más; no cierres la app';
-      else lento.textContent = 'Va más lento de lo normal; no cierres la app';
+      else if (p.tarde) lento.textContent = 'Va más lento que la última vez. No cierres la app.';
+      else if (estado.primera) lento.textContent = 'Mantén la app abierta hasta que termine la carga.';
+      else lento.textContent = 'Va más lento de lo normal. No cierres la app.';
       lento.classList.toggle('si', p.quedan >= 0 || p.tarde || estado.primera || seg >= 60);
     } else if (seg >= 60) lento.classList.add('si');
     var toca = Math.floor(seg / 8) % CONSEJOS.length;

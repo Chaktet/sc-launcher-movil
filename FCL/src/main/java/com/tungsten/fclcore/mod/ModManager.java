@@ -148,6 +148,13 @@ public final class ModManager {
 
         Set<ModLoaderType> modLoaderTypes = analyzer.getModLoaders();
 
+        // Preserve FCL reader priority for mixed loaders, disabled files and non-Fabric packs.
+        if (file.getFileName().toString().endsWith(".jar") && modLoaderTypes.size() == 1
+                && modLoaderTypes.contains(ModLoaderType.FABRIC)) {
+            LocalModFile descriptor = FabricModMetadata.tryScJar(this, file);
+            if (descriptor != null) return registerModFile(descriptor);
+        }
+
         var supportedReaders = new ArrayList<ModMetadataReader>();
         var unsupportedReaders = new ArrayList<ModMetadataReader>();
 
@@ -206,6 +213,10 @@ public final class ModManager {
             );
         }
 
+        return registerModFile(modInfo);
+    }
+
+    private LocalModFile registerModFile(LocalModFile modInfo) {
         if (!modInfo.isOld()) {
             localModFiles.add(modInfo);
             return modInfo;

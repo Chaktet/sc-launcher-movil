@@ -2,6 +2,8 @@
 
 package com.tungsten.fclcore.mod.modinfo
 
+import com.tungsten.fcl.sc.ScFabricJar
+import com.tungsten.fcl.sc.ScPack
 import com.tungsten.fclcore.mod.LocalModFile
 import com.tungsten.fclcore.mod.ModLoaderType
 import com.tungsten.fclcore.mod.ModManager
@@ -39,7 +41,27 @@ data class FabricModMetadata(
             val mcmod = fs.getPath("fabric.mod.json")
             if (Files.notExists(mcmod))
                 throw IOException("File $modFile is not a Fabric mod.")
-            val metadata: FabricModMetadata = MOD_METADATA_JSON.decodeFromString(FileUtils.readText(mcmod))
+            return fromText(modManager, modFile, FileUtils.readText(mcmod))
+        }
+
+        @JvmStatic
+        fun tryScJar(modManager: ModManager, modFile: Path): LocalModFile? {
+            if (modManager.instanceId != ScPack.INSTANCE) return null
+            val text = ScFabricJar.read(modFile) ?: return null
+            return try {
+                fromText(modManager, modFile, text).also {
+                    if (com.tungsten.fcl.BuildConfig.DEBUG && it.mod.id == "cobblemon") {
+                        android.util.Log.i("SC", "Fabric descriptor read directly")
+                    }
+                }
+            } catch (_: Exception) {
+                // FCL still tries every other metadata format when Fabric cannot decode this jar.
+                null
+            }
+        }
+
+        private fun fromText(modManager: ModManager, modFile: Path, text: String): LocalModFile {
+            val metadata: FabricModMetadata = MOD_METADATA_JSON.decodeFromString(text)
             val authors = metadata.authors.joinToString(", ") { it.name }
             return LocalModFile(
                 modManager, modManager.getLocalMod(metadata.id, ModLoaderType.FABRIC), modFile,

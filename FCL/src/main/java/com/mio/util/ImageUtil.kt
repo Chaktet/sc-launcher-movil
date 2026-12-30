@@ -35,13 +35,15 @@ class ImageUtil {
         }
 
         @JvmStatic
-        fun loadInto(view: View, drawable: Drawable) {
+        @JvmOverloads
+        fun loadInto(view: View, drawable: Drawable, ready: ((Boolean) -> Unit)? = null) {
             Glide.with(view).load(drawable).centerCrop()
                 .into(object : CustomViewTarget<View, Drawable>(view) {
                     override fun onResourceCleared(placeholder: Drawable?) {
                     }
 
                     override fun onLoadFailed(errorDrawable: Drawable?) {
+                        ready?.invoke(false)
                     }
 
                     override fun onResourceReady(
@@ -49,6 +51,7 @@ class ImageUtil {
                         transition: Transition<in Drawable>?
                     ) {
                         view.background = resource
+                        ready?.invoke(true)
                     }
 
                 })

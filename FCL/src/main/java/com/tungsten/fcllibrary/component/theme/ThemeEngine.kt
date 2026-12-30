@@ -3,7 +3,6 @@ package com.tungsten.fcllibrary.component.theme
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
-import android.graphics.drawable.BitmapDrawable
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -14,7 +13,6 @@ import com.mio.util.ImageUtil
 import com.tungsten.fcl.R
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fcllibrary.component.theme.ThemeEngine.registerEvent
-import com.tungsten.fcllibrary.util.ConvertUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -177,17 +175,13 @@ object ThemeEngine {
                 File(dkPath).copyTo(File(FCLPath.DK_BACKGROUND_PATH), overwrite = true)
             }
         }
-        val ltBitmap = ImageUtil.load(FCLPath.LT_BACKGROUND_PATH)
-            .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_light))
-        val dkBitmap = ImageUtil.load(FCLPath.DK_BACKGROUND_PATH)
-            .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_dark))
-        val lt = BitmapDrawable(context.resources, ltBitmap)
-        val dk = BitmapDrawable(context.resources, dkBitmap)
-        updateTheme { it.copy(backgroundLt = lt, backgroundDk = dk) }
+        val lt = ThemeData.artwork(context, FCLPath.LT_BACKGROUND_PATH, R.drawable.background_light)
+        val dk = ThemeData.artwork(context, FCLPath.DK_BACKGROUND_PATH, R.drawable.background_dark)
+        updateTheme { it.copy(lightArtwork = lt, darkArtwork = dk) }
         if (view != null) {
             val isNight =
                 (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            ImageUtil.loadInto(view, if (isNight) dk else lt)
+            ImageUtil.loadInto(view, if (isNight) dk.value else lt.value)
         }
     }
 

@@ -34,10 +34,13 @@ object ScUi {
     // The native launcher stays alive for FCL. While Minecraft owns the screen
     // we don't need the harbor document, its timers, textures or JS bridge.
     private object RestoreLauncher : DefaultLifecycleObserver {
-        override fun onStart(owner: LifecycleOwner) {
+        override fun onResume(owner: LifecycleOwner) {
             owner.lifecycle.removeObserver(this)
             val host = owner as MainActivity
-            if (!host.isFinishing && !host.isDestroyed && webView == null) attach(host)
+            if (!host.isFinishing && !host.isDestroyed && webView == null) {
+                android.util.Log.i("SC", "Game launcher page restored on resume")
+                attach(host)
+            }
         }
     }
 
@@ -145,6 +148,12 @@ object ScUi {
 
     @JvmStatic
     fun isShowing(): Boolean = webView?.visibility == View.VISIBLE
+
+    fun isAdvanced(host: MainActivity) = motion?.host === host && webView?.visibility == View.GONE
+
+    fun canOpenAdvanced(host: MainActivity) = motion?.host === host && isShowing() &&
+        !host.isFinishing && !host.isDestroyed &&
+        host.lifecycle.currentState == androidx.lifecycle.Lifecycle.State.RESUMED
 
     @JvmStatic
     fun show() {

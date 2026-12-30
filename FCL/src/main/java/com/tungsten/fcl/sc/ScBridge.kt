@@ -215,7 +215,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
 
     @JavascriptInterface
     fun avanzado() {
-        main.post { ScUi.hide() }
+        main.post { activity.scOpenAdvanced() }
     }
 
     @JavascriptInterface

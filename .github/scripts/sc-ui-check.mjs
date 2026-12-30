@@ -68,7 +68,9 @@ function sampleRam(stage) {
       if (name.includes('webview') && name.includes('sandboxed_process')) pids.set(pid, 'renderer')
     }
     for (const [pid, role] of pids) {
-      const summary = shell('dumpsys', 'meminfo', '-s', pid)
+      // API 34 WebView renderers can crash inside the dumpMemInfo binder call.
+      // Query kernel counters from system_server without calling the target.
+      const summary = shell('dumpsys', 'meminfo', '--local', '-s', pid)
       const amount = label => Number(summary.match(new RegExp(label + ':\\s*(\\d+)'))?.[1] || 0)
       sample.processes.push({ role, pssKiB: amount('TOTAL PSS'), rssKiB: amount('TOTAL RSS'),
         nativeKiB: amount('Native Heap'), javaKiB: amount('Java Heap'), graphicsKiB: amount('Graphics') })
@@ -592,8 +594,26 @@ await ev(`document.getElementById('dlgSi').click()`)
 await sleep(3000)
 comprueba(adb('cat', `'${run}/fclversion.cfg'`).includes('mc.servidorcobblemon.es'), 'instance settings (fclversion.cfg) carry the server address for quickPlay')
 
+const scLog = () => adb('logcat', '-d', '-s', 'SC:I')
+const customArt = process.env.SC_PRUEBA === 'extras'
+comprueba(!scLog().includes('Advanced artwork'), 'advanced backgrounds stay undecoded behind the launcher')
+if (customArt) {
+  // This fresh emulator has no player files. Use the APK's own harbor as a custom wallpaper.
+  const harbor = execFileSync('unzip', ['-p', 'packci/app-ci.apk', 'assets/sc_ui/img/puerto.webp'])
+  adb('run-as', pkg, 'mkdir', '-p', 'files/background')
+  execFileSync('adb', ['shell', '-T', 'run-as', pkg, 'tee', 'files/background/lt.png', 'files/background/dk.png'],
+    { input: harbor, stdio: ['pipe', 'ignore', 'pipe'] })
+}
+adb('dumpsys', 'gfxinfo', pkg, 'reset')
 await ev(`SC.avanzado()`)
 await sleep(1500)
+const nativeScreen = scLog()
+const loadedArt = nativeScreen.match(/Advanced artwork custom=\w+ bytes=\d+/g) || []
+const readyArt = nativeScreen.match(/Advanced shown success=true ms=(\d+)/)
+comprueba(loadedArt.length === 1 && loadedArt[0].includes('custom=' + customArt) && Boolean(readyArt),
+  `advanced screen uses one selected background: ${loadedArt.join(', ')} in ${readyArt?.[1]} ms`)
+writeFileSync('evidence/advanced-gfx.txt', adb('dumpsys', 'gfxinfo', pkg).split('\n')
+  .filter(l => /Janky frames|frames rendered|percentile|Slow UI thread|Missed Vsync/i.test(l)).join('\n') + '\n')
 shot('ui-6-avanzado-fcl')
 execFileSync('adb', ['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
 await sleep(1500)
@@ -889,7 +909,7 @@ for (let s = 0; s < 120 && !jvm; s += 5) {
 }
 comprueba(jvm, 'JUGAR starts the game (JVMActivity in front)')
 const tJuego = Date.now()
-const launcherReleased = () => adb('logcat', '-d', '-s', 'SC:I').includes('Game active, launcher page released')
+const launcherReleased = () => scLog().includes('Game active, launcher page released')
 const releasedAtLaunch = launcherReleased()
 sampleRam('start-game')
 const logcat = () => execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString()
@@ -1003,6 +1023,7 @@ try {
   const sh = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
   sh('input', 'keyevent', 'KEYCODE_HOME')
   await sleep(4000)
+  comprueba(!scLog().includes('Game launcher page restored'), 'backgrounding the game does not rebuild the launcher')
   // the game renames its process (logcat shows «cobblemon.movil»), so pidof finds nothing: ask ActivityManager
   const pidDe = () => (sh('dumpsys', 'activity', 'processes', pkg).match(new RegExp('ProcessRecord\\{\\w+ (\\d+):' + pkg.replace(/\./g, '\\.') + '/')) || [])[1] || ''
   const pid = pidDe()

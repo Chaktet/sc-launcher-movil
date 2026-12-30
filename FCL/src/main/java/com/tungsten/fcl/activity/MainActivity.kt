@@ -161,7 +161,6 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
             finish()
             return
         }
-        loadBackground()
         ThemeEngine.getInstance().addRefreshListener(themeRefreshListener)
 
         RemoteMod.registerEmptyRemoteMod(
@@ -435,6 +434,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
+            cancelAdvanced()
             // SC: our layer handles back first; when it has nothing to close, behave like FCL's home (go to launcher)
             if (ScUi.onBack(this) { moveTaskToBack(true) }) return true
             _uiManager?.onBackPressed()
@@ -444,6 +444,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) cancelAdvanced()
         // 仅分析手势（不消费事件），用于右菜单显示/隐藏
         when (ev.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -504,6 +505,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun onPause() {
+        cancelAdvanced()
         super.onPause()
         _uiManager?.onPause()
         if (shouldPlayVideo() && binding.videoView.isPlaying) {
@@ -539,9 +541,50 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         )
     }
 
+    private var advancedRequest = 0
+    private var openingAdvanced = false
+
+    private fun cancelAdvanced() {
+        if (openingAdvanced) {
+            advancedRequest++
+            openingAdvanced = false
+        }
+    }
+
+    // SC covers the native background. Keep SC visible and responsive until
+    // Glide has applied the same center crop as on FCL theme refresh.
+    fun scOpenAdvanced() {
+        if (openingAdvanced || !ScUi.canOpenAdvanced(this)) return
+        val request = ++advancedRequest
+        val start = android.os.SystemClock.elapsedRealtime()
+        val theme = ThemeEngine.getTheme()
+        val dark = ThemeEngine.isNightMode(this)
+        openingAdvanced = true
+        lifecycleScope.launch {
+            val art = withContext(Dispatchers.IO) {
+                if (dark) theme.backgroundDk else theme.backgroundLt
+            }
+            if (request != advancedRequest || isFinishing || isDestroyed) return@launch
+            ImageUtil.loadInto(binding.background, art) { success ->
+                if (request != advancedRequest) return@loadInto
+                cancelAdvanced()
+                if (!ScUi.canOpenAdvanced(this@MainActivity)) return@loadInto
+                if (theme !== ThemeEngine.getTheme() || dark != ThemeEngine.isNightMode(this@MainActivity)) {
+                    binding.root.post { scOpenAdvanced() }
+                    return@loadInto
+                }
+                ScUi.hide()
+                if (com.tungsten.fcl.BuildConfig.DEBUG) {
+                    val ms = android.os.SystemClock.elapsedRealtime() - start
+                    android.util.Log.i("SC", "Advanced shown success=$success ms=$ms")
+                }
+            }
+        }
+    }
+
     /** 主题刷新时重新加载背景与按钮配色（onDestroy 注销，防止持有已销毁实例） */
     private val themeRefreshListener = Runnable {
-        loadBackground()
+        if (ScUi.isAdvanced(this)) loadBackground()
         updateColor()
     }
 

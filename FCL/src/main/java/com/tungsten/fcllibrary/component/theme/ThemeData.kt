@@ -39,9 +39,14 @@ data class ThemeData(
     val animationSpeed: Int,
     /** 派生色（ltColor/dkColor）透明度，独立于主色 alpha */
     val colorAlpha: Int,
-    val backgroundLt: BitmapDrawable,
-    val backgroundDk: BitmapDrawable
+    private val lightArtwork: Lazy<BitmapDrawable>,
+    private val darkArtwork: Lazy<BitmapDrawable>
 ) {
+    // Keep the same getters for FCL's palette picker. Color-only theme updates
+    // share the initialized artwork, without decoding the other theme.
+    val backgroundLt by lightArtwork
+    val backgroundDk by darkArtwork
+
     /** 主色的亮色变体（HSV 提亮，浅色背景/按压态用，随当前模式主色动态变化） */
     val ltColor: Int
         get() = deriveColor(getColor(), brighten = true)
@@ -102,6 +107,20 @@ data class ThemeData(
     }
 
     companion object {
+        // Each stock wallpaper is 3840 x 2018. SC owns the visible screens
+        // until Advanced is opened. Never retain an Activity in a theme.
+        internal fun artwork(context: Context, path: String, fallback: Int): Lazy<BitmapDrawable> {
+            val app = context.applicationContext
+            return lazy {
+                val custom = ImageUtil.load(path)
+                val image = custom.orElseGet { ConvertUtils.getBitmapFromRes(app, fallback) }
+                if (com.tungsten.fcl.BuildConfig.DEBUG) {
+                    android.util.Log.i("SC", "Advanced artwork custom=${custom.isPresent} bytes=${image.byteCount}")
+                }
+                BitmapDrawable(app.resources, image)
+            }
+        }
+
         /** 从 DataStore 加载主题（背景缺失时回退内置默认图；首次迁移旧 SharedPreferences 配置） */
         @JvmStatic
         fun getTheme(context: Context): ThemeData {
@@ -111,16 +130,13 @@ data class ThemeData(
                     context.getSharedPreferences("theme", Context.MODE_PRIVATE)
                         .contains("theme_color")
             val effective = if (migrated) migrateFromSharedPreferences(context) else pref
-            val lt = ImageUtil.load(context.filesDir.absolutePath + "/background/lt.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_light))
-            val dk = ImageUtil.load(context.filesDir.absolutePath + "/background/dk.png")
-                .orElse(ConvertUtils.getBitmapFromRes(context, R.drawable.background_dark))
+            val dir = context.filesDir.absolutePath + "/background/"
             return ThemeData(
                 effective.color, effective.colorDark, effective.color2, effective.color2Dark,
                 effective.fullscreen, effective.closeSkinModel, effective.animationSpeed,
                 effective.colorAlpha,
-                BitmapDrawable(context.resources, lt),
-                BitmapDrawable(context.resources, dk)
+                artwork(context, dir + "lt.png", R.drawable.background_light),
+                artwork(context, dir + "dk.png", R.drawable.background_dark)
             )
         }
 

@@ -49,6 +49,35 @@ const packManifest = suffix => (stagedFamily ? PACK_PRUEBA.slice(0, -5) :
 
 const visible = (sel) => ev(`(() => { const e = document.querySelector(${JSON.stringify(sel)}); return !!e && !e.closest('[hidden]') && e.getBoundingClientRect().height > 0 })()`)
 const adb = (...a) => execFileSync('adb', ['shell', ...a]).toString().trim()
+// JVMActivity shares the launcher process. Measure the app, its JVM service and WebView
+// renderers separately. Renderer totals are device-wide on this isolated test emulator.
+const ramSamples = []
+function sampleRam(stage) {
+  const sample = { stage, at: Date.now(), processes: [] }
+  try {
+    const shell = (...a) => execFileSync('adb', ['shell', ...a], { timeout: 10000, encoding: 'utf8' })
+    const records = shell('dumpsys', 'activity', 'processes', pkg)
+    const pids = new Map()
+    for (const [, pid, name] of records.matchAll(/ProcessRecord\{\w+ (\d+):([^/ ]+)\//g)) {
+      if (name === pkg || name === pkg + ':jvm') pids.set(pid, name === pkg ? 'app' : 'jvm')
+    }
+    for (const line of shell('ps', '-A', '-o', 'PID,ARGS').split('\n')) {
+      const found = line.match(/^\s*(\d+)\s+(\S+)/)
+      if (!found) continue
+      const [, pid, name] = found
+      if (name.includes('webview') && name.includes('sandboxed_process')) pids.set(pid, 'renderer')
+    }
+    for (const [pid, role] of pids) {
+      const summary = shell('dumpsys', 'meminfo', '-s', pid)
+      const amount = label => Number(summary.match(new RegExp(label + ':\\s*(\\d+)'))?.[1] || 0)
+      sample.processes.push({ role, pssKiB: amount('TOTAL PSS'), rssKiB: amount('TOTAL RSS'),
+        nativeKiB: amount('Native Heap'), javaKiB: amount('Java Heap'), graphicsKiB: amount('Graphics') })
+    }
+  } catch { sample.incomplete = true }
+  ramSamples.push(sample)
+  writeFileSync('evidence/sc-ram.json', JSON.stringify(ramSamples, null, 2))
+  console.log('SC RAM', JSON.stringify(sample))
+}
 const play = async () => {
   await ev(`document.getElementById('btnJugar').click()`)
   if (await visible('#velo') && await ev(`document.getElementById('dlgTitulo').textContent === 'Poca memoria'`)) {
@@ -444,6 +473,7 @@ comprueba(lightExtras.voicechat === 'base' && lightExtras.emotecraft === 'base' 
   'Lite keeps voice and emotes with neither map enabled')
 // SC_PACK_PRUEBA (workflow input pack_prueba): a not yet published mobile modpack manifest, installed instead of the
 // live one so a new pack is tried here before players get it (12-11: sc-menus-cliente 1.8.2 + sc-memoria-cliente 1.7.0)
+sampleRam('before-install')
 const real = await (await fetch(PACK_PRUEBA || packManifest(''))).json()
 if (PACK_PRUEBA) {
   informe.push(`INFO test modpack ${real.version}`)
@@ -457,6 +487,7 @@ pasosLentos('install steps')
 // A leaked listener used to reopen the loading page at 99% even after a successful update.
 await sleep(2200)
 comprueba(!await visible('#pCarga') && await visible('#btnJugar'), 'the play screen stays open after two idle speed samples')
+sampleRam('after-install')
 shot('ui-6-instalado')
 const run = adb('find', '/sdcard/SCLauncher', '-maxdepth', '4', '-type', 'd', '-name', "'SC Cobblemon'").split('\n')[0]
 comprueba(run.length > 0, `instance folder exists: ${run}`)
@@ -849,6 +880,7 @@ if (COMPLETA) {
   adb('sh', '-c', `"sed -i '/^lang:/d' '${opts}' && echo lang:de_de >> '${opts}'"`)
   comprueba(adb('cat', `'${opts}'`).split(/\r?\n/).includes('lang:de_de'), 'test selected German in the game')
 }
+sampleRam('before-play')
 await play()
 let jvm = false
 for (let s = 0; s < 120 && !jvm; s += 5) {
@@ -857,6 +889,7 @@ for (let s = 0; s < 120 && !jvm; s += 5) {
 }
 comprueba(jvm, 'JUGAR starts the game (JVMActivity in front)')
 const tJuego = Date.now()
+sampleRam('start-game')
 const logcat = () => execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString()
 if (EXTRAS) comprueba(/SC-performance.*Battery limit requested: true/.test(logcat()), 'battery cap reaches the launch arguments')
 const leeLog = () => adb('sh', '-c', `"tail -c 200000 '${run}/logs/latest.log' 2>/dev/null"`)
@@ -865,6 +898,7 @@ let caida = logcat().match(/Incompatible mods found|Mod discovery failed|Error a
 comprueba(!caida, `the game is still running 60 s after JUGAR (Fabric found the mods)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
 const startupSample = () => adb('sh', '-c', `"grep -h 'SC arranque:' /sdcard/SCLauncher/log/fcl.log* 2>/dev/null || true"`)
 const firstStartSample = startupSample()
+sampleRam('game-60s')
 translationAudit('game', EXTRAS ? 'all' : COMPLETA ? 'selected' : 'automatic')
 // With a test modpack: its client mods did their start-up work (sc-memoria-cliente 1.7.0 starts Showdown off the main
 // thread; sc-menus-cliente 1.8.2 ends a clean screens pass and leaves the quick-check stamp for the next start)
@@ -889,6 +923,7 @@ if (PACK_PRUEBA && !caida) {
 const tiempos = []
 const minutos = COMPLETA ? 20 : EXTRAS ? 5 : 0
 for (let m = 1; m <= minutos && !caida; m++) {
+  if (m === 5 || m === 10 || m === 20) sampleRam('game-' + m + 'min')
   shot(`ui-9-juego-${String(m).padStart(2, '0')}min`)
   const l = leeLog()
   tiempos.push(`${m} min: ${l.split('\n').filter(Boolean).length} lines, last: ${(l.trim().split('\n').pop() || '').slice(0, 160)}`)

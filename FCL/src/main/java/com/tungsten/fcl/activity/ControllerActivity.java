@@ -24,8 +24,8 @@ public class ControllerActivity extends FCLActivity {
         super.onCreate(savedInstanceState);
 
         FCLImageView contentView = new FCLImageView(this);
-        contentView.setBackground(ThemeEngine.getInstance().getTheme().getBackground(this));
         setContentView(contentView);
+        ThemeEngine.getInstance().bindControllerBackground(this, contentView);
 
         menu = new GameMenu();
         menu.setup(this, null);

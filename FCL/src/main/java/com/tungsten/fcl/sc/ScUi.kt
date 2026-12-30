@@ -73,6 +73,7 @@ object ScUi {
         private fun releaseIfCovered() {
             if (!playing || !stopped || resumed || view !== webView || !isShowing()) return
             host.lifecycle.removeObserver(this)
+            host.scAdvanced.release()
             release(view)
             host.lifecycle.addObserver(RestoreLauncher)
             android.util.Log.i("SC", "Game active, launcher page released")

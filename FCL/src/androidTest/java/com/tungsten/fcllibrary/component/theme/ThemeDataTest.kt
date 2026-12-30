@@ -36,7 +36,8 @@ class ThemeDataTest {
         color2Dark: Int = Color.WHITE
     ) = ThemeData(color, colorDark, color2, color2Dark,
         fullscreen = false, closeSkinModel = false, animationSpeed = 8, colorAlpha = 255,
-        lightArtwork = lazyOf(BitmapDrawableStub()), darkArtwork = lazyOf(BitmapDrawableStub()))
+        lightArtwork = ThemeData.Artwork { BitmapDrawableStub() },
+        darkArtwork = ThemeData.Artwork { BitmapDrawableStub() })
 
     /** 占位背景（测试不依赖真实图片资源） */
     private class BitmapDrawableStub : android.graphics.drawable.BitmapDrawable() {

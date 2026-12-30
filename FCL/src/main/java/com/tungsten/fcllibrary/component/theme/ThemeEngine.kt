@@ -9,13 +9,19 @@ import android.os.Looper
 import android.view.View
 import android.view.Window
 import android.view.WindowManager
-import com.mio.util.ImageUtil
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.tungsten.fcl.R
+import com.tungsten.fcllibrary.component.FCLActivity
 import com.tungsten.fclauncher.utils.FCLPath
 import com.tungsten.fcllibrary.component.theme.ThemeEngine.registerEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.WeakHashMap
 
@@ -166,7 +172,7 @@ object ThemeEngine {
         }
     }
 
-    private fun applyBackground(context: Context, view: View?, ltPath: String?, dkPath: String?) {
+    private fun applyBackground(context: Context, ltPath: String?, dkPath: String?) {
         runCatching {
             if (ltPath != null && File(ltPath).exists()) {
                 File(ltPath).copyTo(File(FCLPath.LT_BACKGROUND_PATH), overwrite = true)
@@ -177,12 +183,9 @@ object ThemeEngine {
         }
         val lt = ThemeData.artwork(context, FCLPath.LT_BACKGROUND_PATH, R.drawable.background_light)
         val dk = ThemeData.artwork(context, FCLPath.DK_BACKGROUND_PATH, R.drawable.background_dark)
+        // MainActivity's theme listener owns display, including forced light and
+        // dark modes. A second synchronous load here races the refreshed theme.
         updateTheme { it.copy(lightArtwork = lt, darkArtwork = dk) }
-        if (view != null) {
-            val isNight =
-                (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            ImageUtil.loadInto(view, if (isNight) dk.value else lt.value)
-        }
     }
 
     fun applyAndSave(context: Context, color: Int) {
@@ -210,9 +213,34 @@ object ThemeEngine {
         ThemeData.saveTheme(context, getTheme())
     }
 
-    fun applyAndSave(context: Context, view: View, lt: String?, dk: String?) {
-        applyBackground(context, view, lt, dk)
+    fun saveArtwork(context: Context, lt: String?, dk: String?) {
+        applyBackground(context, lt, dk)
         ThemeData.saveTheme(context, getTheme())
+    }
+
+    fun bindControllerBackground(host: FCLActivity, view: View) {
+        host.lifecycleScope.launch {
+            host.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val render = Runnable {
+                    val current = getTheme()
+                    val dark = isNightMode(host)
+                    launch {
+                        val art = withContext(Dispatchers.IO) {
+                            if (dark) current.backgroundDk else current.backgroundLt
+                        }
+                        if (view.isAttachedToWindow && !host.isFinishing && !host.isDestroyed &&
+                            current === getTheme() && dark == isNightMode(host)) view.background = art
+                    }
+                }
+                addRefreshListener(render)
+                try {
+                    render.run()
+                    kotlinx.coroutines.awaitCancellation()
+                } finally {
+                    removeRefreshListener(render)
+                }
+            }
+        }
     }
 
     /** 关闭皮肤模型开关（替代原 Theme.setiIgnoreSkinContainer 字段直改） */

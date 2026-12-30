@@ -215,7 +215,14 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
 
     @JavascriptInterface
     fun avanzado() {
-        main.post { activity.scOpenAdvanced() }
+        main.post {
+            activity.scAdvanced.open()
+            if (com.tungsten.fcl.BuildConfig.DEBUG &&
+                java.io.File(activity.filesDir, "sc-ci-cancel-advanced").delete()) {
+                activity.scAdvanced.cancelOpening()
+                android.util.Log.i("SC", "Advanced test cancellation requested")
+            }
+        }
     }
 
     @JavascriptInterface

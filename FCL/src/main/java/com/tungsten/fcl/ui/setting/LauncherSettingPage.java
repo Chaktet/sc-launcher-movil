@@ -13,7 +13,6 @@ import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.Color;
-import android.graphics.drawable.BitmapDrawable;
 import android.net.Uri;
 import android.provider.Settings;
 import android.view.WindowManager;
@@ -284,7 +283,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
         MainActivity.getInstance().fileLauncher.launchSingleSelection(null, suffix, files -> {
             if (files == null) return;
             String path = files.get(0).toFile(getActivity(), new File(FCLPath.CACHE_DIR)).getAbsolutePath();
-            ThemeEngine.getInstance().applyAndSave(getContext(), ((MainActivity) getActivity()).binding.background, isDk ? null : path, isDk ? path : null);
+            ThemeEngine.getInstance().saveArtwork(getContext(), isDk ? null : path, isDk ? path : null);
         });
     }
 
@@ -332,54 +331,40 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
         });
     }
 
+    private int paletteRequest;
+
     private void fetchBackgroundColor(LauncherSettingTag tag) {
-        ThemeData theme = ThemeEngine.getInstance().getTheme();
-        switch (tag) {
-            case THEME_COLOR_FETCH:
-                fetchPrimaryColor(theme.getBackgroundLt(), theme._getColor(),
-                        color -> ThemeEngine.getInstance().applyAndSave(getContext(), color));
-                break;
-            case THEME_COLOR_DARK_FETCH:
-                fetchPrimaryColor(theme.getBackgroundDk(), theme.getColorDark(),
-                        color -> ThemeEngine.getInstance().applyAndSaveDark(getContext(), color));
-                break;
-            case THEME_COLOR2_FETCH:
-                fetchSecondaryColor(theme.getBackgroundLt(),
-                        color -> ThemeEngine.getInstance().applyAndSave2(getContext(), color));
-                break;
-            case THEME_COLOR2_DARK_FETCH:
-                fetchSecondaryColor(theme.getBackgroundDk(),
-                        color -> ThemeEngine.getInstance().applyAndSave2Dark(getContext(), color));
-                break;
-            default:
-                break;
-        }
-    }
-
-    /**
-     * 从指定背景提取主要主题色（muted；与当前色相同时换 lightVibrant 保证可见变化）
-     */
-    private void fetchPrimaryColor(BitmapDrawable background, int currentColor, IntConsumer applyAndSave) {
-        Bitmap bitmap = background.getBitmap();
-        if (bitmap == null) return;
-        Palette palette = Palette.from(bitmap).generate();
-        int dominantColor = palette.getDominantColor(getContext().getColor(R.color.default_theme_color));
-        int color = palette.getMutedColor(dominantColor);
-        if (currentColor == color) {
-            color = palette.getLightVibrantColor(dominantColor);
-        }
-        applyAndSave.accept(color);
-    }
-
-    /**
-     * 从指定背景提取次要主题色（vibrant）
-     */
-    private void fetchSecondaryColor(BitmapDrawable background, IntConsumer applyAndSave) {
-        Bitmap bitmap = background.getBitmap();
-        if (bitmap == null) return;
-        Palette palette = Palette.from(bitmap).generate();
-        int dominantColor = palette.getDominantColor(getContext().getColor(R.color.default_theme_color));
-        applyAndSave.accept(palette.getVibrantColor(dominantColor));
+        ThemeEngine engine = ThemeEngine.getInstance();
+        ThemeData theme = engine.getTheme();
+        boolean darkMode = ThemeEngine.isNightMode(getContext());
+        boolean darkImage = tag == LauncherSettingTag.THEME_COLOR_DARK_FETCH ||
+                tag == LauncherSettingTag.THEME_COLOR2_DARK_FETCH;
+        boolean primary = tag == LauncherSettingTag.THEME_COLOR_FETCH ||
+                tag == LauncherSettingTag.THEME_COLOR_DARK_FETCH;
+        int previous = darkImage ? theme.getColorDark() : theme._getColor();
+        int fallback = getContext().getColor(R.color.default_theme_color);
+        int request = ++paletteRequest;
+        Schedulers.io().execute(() -> {
+            Bitmap bitmap = (darkImage ? theme.getBackgroundDk() : theme.getBackgroundLt()).getBitmap();
+            if (bitmap == null) return;
+            Palette palette = Palette.from(bitmap).generate();
+            int dominant = palette.getDominantColor(fallback);
+            int muted = palette.getMutedColor(dominant);
+            int color = primary ? (previous == muted ? palette.getLightVibrantColor(dominant) : muted)
+                    : palette.getVibrantColor(dominant);
+            Schedulers.androidUIThread().execute(() -> {
+                if (request != paletteRequest || theme != engine.getTheme() || !isShowing() ||
+                        getActivity().isDestroyed() || getActivity().isFinishing() ||
+                        !getActivity().hasWindowFocus() || darkMode != ThemeEngine.isNightMode(getContext()) ||
+                        !com.tungsten.fcl.sc.ScUi.INSTANCE.isAdvanced((MainActivity) getActivity())) return;
+                switch (tag) {
+                    case THEME_COLOR_FETCH: engine.applyAndSave(getContext(), color); break;
+                    case THEME_COLOR_DARK_FETCH: engine.applyAndSaveDark(getContext(), color); break;
+                    case THEME_COLOR2_FETCH: engine.applyAndSave2(getContext(), color); break;
+                    case THEME_COLOR2_DARK_FETCH: engine.applyAndSave2Dark(getContext(), color); break;
+                }
+            });
+        });
     }
 
     private void resetBackground(boolean isDk) {
@@ -388,7 +373,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             if (!backgroundFile.delete() && backgroundFile.exists())
                 Schedulers.androidUIThread().execute(() -> Toast.makeText(getContext(), getContext().getString(R.string.message_failed), Toast.LENGTH_SHORT).show());
 
-            Schedulers.androidUIThread().execute(() -> ThemeEngine.getInstance().applyAndSave(getContext(), ((MainActivity) getActivity()).binding.background, null, null));
+            Schedulers.androidUIThread().execute(() -> ThemeEngine.getInstance().saveArtwork(getContext(), null, null));
         }).start();
     }
 

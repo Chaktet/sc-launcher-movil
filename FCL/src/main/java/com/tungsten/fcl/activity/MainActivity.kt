@@ -51,7 +51,6 @@ import com.mio.util.DisplayUtil
 import com.mio.util.GuideStep
 import com.mio.util.GuideTag
 import com.mio.util.GuideUtil
-import com.mio.util.ImageUtil
 import com.mio.util.getLocalizedText
 import com.mio.util.hasStringId
 import com.mio.util.pixelAwareIcon
@@ -434,7 +433,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent?): Boolean {
         if (keyCode == KeyEvent.KEYCODE_BACK) {
-            cancelAdvanced()
+            scAdvanced.cancelOpening()
             // SC: our layer handles back first; when it has nothing to close, behave like FCL's home (go to launcher)
             if (ScUi.onBack(this) { moveTaskToBack(true) }) return true
             _uiManager?.onBackPressed()
@@ -444,7 +443,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (ev.actionMasked == MotionEvent.ACTION_DOWN) cancelAdvanced()
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN) scAdvanced.cancelOpening()
         // 仅分析手势（不消费事件），用于右菜单显示/隐藏
         when (ev.actionMasked) {
             MotionEvent.ACTION_POINTER_DOWN -> {
@@ -505,7 +504,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
     }
 
     override fun onPause() {
-        cancelAdvanced()
+        scAdvanced.pause()
         super.onPause()
         _uiManager?.onPause()
         if (shouldPlayVideo() && binding.videoView.isPlaying) {
@@ -516,6 +515,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onResume() {
         super.onResume()
+        if (ScUi.isAdvanced(this)) binding.root.post { scAdvanced.refresh() }
         _uiManager?.onResume()
         if (shouldPlayVideo() && !binding.videoView.isPlaying) {
             binding.videoView.seekTo(videoPosition)
@@ -530,61 +530,11 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
         // onConfigurationChanged）由 LauncherSettingPage 切换时显式 refreshTheme
     }
 
-    /** 按当前亮暗模式加载主界面背景（Theme.getBackground 按亮暗动态返回）。
-     *  ThemeEngine 的刷新回调是全局 Handler 异步排队，Activity 销毁后仍未执行的
-     *  回调无法通过 onDestroy 注销取消，这里需防 Glide 对已销毁 Activity 加载崩溃 */
-    private fun loadBackground() {
-        if (isDestroyed || isFinishing) return
-        ImageUtil.loadInto(
-            binding.background,
-            ThemeEngine.getInstance().getTheme().getBackground(this)
-        )
-    }
-
-    private var advancedRequest = 0
-    private var openingAdvanced = false
-
-    private fun cancelAdvanced() {
-        if (openingAdvanced) {
-            advancedRequest++
-            openingAdvanced = false
-        }
-    }
-
-    // SC covers the native background. Keep SC visible and responsive until
-    // Glide has applied the same center crop as on FCL theme refresh.
-    fun scOpenAdvanced() {
-        if (openingAdvanced || !ScUi.canOpenAdvanced(this)) return
-        val request = ++advancedRequest
-        val start = android.os.SystemClock.elapsedRealtime()
-        val theme = ThemeEngine.getTheme()
-        val dark = ThemeEngine.isNightMode(this)
-        openingAdvanced = true
-        lifecycleScope.launch {
-            val art = withContext(Dispatchers.IO) {
-                if (dark) theme.backgroundDk else theme.backgroundLt
-            }
-            if (request != advancedRequest || isFinishing || isDestroyed) return@launch
-            ImageUtil.loadInto(binding.background, art) { success ->
-                if (request != advancedRequest) return@loadInto
-                cancelAdvanced()
-                if (!ScUi.canOpenAdvanced(this@MainActivity)) return@loadInto
-                if (theme !== ThemeEngine.getTheme() || dark != ThemeEngine.isNightMode(this@MainActivity)) {
-                    binding.root.post { scOpenAdvanced() }
-                    return@loadInto
-                }
-                ScUi.hide()
-                if (com.tungsten.fcl.BuildConfig.DEBUG) {
-                    val ms = android.os.SystemClock.elapsedRealtime() - start
-                    android.util.Log.i("SC", "Advanced shown success=$success ms=$ms")
-                }
-            }
-        }
-    }
+    val scAdvanced = com.tungsten.fcl.sc.ScAdvanced(this)
 
     /** 主题刷新时重新加载背景与按钮配色（onDestroy 注销，防止持有已销毁实例） */
     private val themeRefreshListener = Runnable {
-        if (ScUi.isAdvanced(this)) loadBackground()
+        scAdvanced.refresh()
         updateColor()
     }
 

@@ -620,6 +620,47 @@ await sleep(1500)
 comprueba(await ev(`document.visibilityState === 'visible' && !document.getElementById('vInicio').hidden`), 'back from FCL home brings our screens back')
 shot('ui-7-vuelta')
 
+const openings = () => [...scLog().matchAll(/Advanced shown success=true ms=(\d+) dark=(true|false) opening=true/g)]
+const originalDark = openings().at(-1)?.[2] === 'true'
+const night = async dark => {
+  adb('cmd', 'uimode', 'night', dark ? 'yes' : 'no')
+  await sleep(1800)
+}
+const backToLauncher = async () => {
+  adb('input', 'keyevent', 'KEYCODE_BACK')
+  await sleep(1200)
+  return ev(`document.visibilityState === 'visible' && !document.getElementById('vInicio').hidden`)
+}
+await ev(`SC.avanzado()`)
+await sleep(1200)
+comprueba(await backToLauncher() && openings().length === 2, 'same background opens and closes twice')
+// Force a different bitmap. Cancel after queuing the decode but before the main thread
+// can apply it. The launcher must remain visible and the next request must succeed.
+await night(!originalDark)
+adb('run-as', pkg, 'touch', 'files/sc-ci-cancel-advanced')
+await ev(`SC.avanzado()`)
+await sleep(1000)
+comprueba(scLog().includes('Advanced test cancellation requested') && openings().length === 2 &&
+  await ev(`document.visibilityState === 'visible'`), 'cancelled native screen stays hidden')
+await ev(`SC.avanzado()`)
+await sleep(1600)
+comprueba(openings().length === 3 && openings().at(-1)[2] === String(!originalDark), 'reopen after cancelled decode')
+for (const dark of [originalDark, !originalDark, originalDark]) {
+  adb('dumpsys', 'gfxinfo', pkg, 'reset')
+  const prior = scLog().split('Advanced shown').length
+  await night(dark)
+  const records = scLog().split('Advanced shown')
+  const last = records.at(-1)
+  comprueba(records.length > prior && last.includes('success=true') && last.includes('dark=' + dark),
+    `native theme dark=${dark} in ${last.match(/ms=(\d+)/)?.[1]} ms`)
+  writeFileSync(`evidence/advanced-${dark ? 'dark' : 'light'}-gfx.txt`, adb('dumpsys', 'gfxinfo', pkg).split('\n')
+    .filter(l => /Janky frames|frames rendered|percentile|Slow UI thread|Missed Vsync/i.test(l)).join('\n') + '\n')
+}
+const decodeRecords = scLog().match(/Advanced artwork custom=\w+ bytes=\d+ ui=\w+/g) || []
+comprueba(decodeRecords.length >= 2 && decodeRecords.every(s => s.includes('custom=' + customArt) && s.includes('ui=false')),
+  'both native wallpapers decoded off the main thread')
+comprueba(await backToLauncher(), 'launcher resumes after theme changes')
+
 // ---- Phase 5: a newer app on our website is offered, downloaded, checked and handed to Android's installer ----
 await ev(`SC.debug('debug_app_manifest_url', 'http://10.0.2.2:8000/sc-app.json')`)
 await ev(`SC.buscarActualizacion()`)

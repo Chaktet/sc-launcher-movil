@@ -39,13 +39,22 @@ data class ThemeData(
     val animationSpeed: Int,
     /** 派生色（ltColor/dkColor）透明度，独立于主色 alpha */
     val colorAlpha: Int,
-    private val lightArtwork: Lazy<BitmapDrawable>,
-    private val darkArtwork: Lazy<BitmapDrawable>
+    private val lightArtwork: Artwork,
+    private val darkArtwork: Artwork
 ) {
     // Keep the same getters for FCL's palette picker. Color-only theme updates
     // share the initialized artwork, without decoding the other theme.
-    val backgroundLt by lightArtwork
-    val backgroundDk by darkArtwork
+    val backgroundLt get() = lightArtwork.get()
+    val backgroundDk get() = darkArtwork.get()
+
+    class Artwork(private val load: () -> BitmapDrawable) {
+        // A theme lives for the entire process. The screen displaying it owns
+        // the bitmap, so switching modes and starting the game can free it.
+        private var ref = java.lang.ref.WeakReference<BitmapDrawable>(null)
+        @Synchronized fun get(): BitmapDrawable = ref.get() ?: load().also {
+            ref = java.lang.ref.WeakReference(it)
+        }
+    }
 
     /** 主色的亮色变体（HSV 提亮，浅色背景/按压态用，随当前模式主色动态变化） */
     val ltColor: Int
@@ -109,13 +118,14 @@ data class ThemeData(
     companion object {
         // Each stock wallpaper is 3840 x 2018. SC owns the visible screens
         // until Advanced is opened. Never retain an Activity in a theme.
-        internal fun artwork(context: Context, path: String, fallback: Int): Lazy<BitmapDrawable> {
+        internal fun artwork(context: Context, path: String, fallback: Int): Artwork {
             val app = context.applicationContext
-            return lazy {
+            return Artwork {
                 val custom = ImageUtil.load(path)
                 val image = custom.orElseGet { ConvertUtils.getBitmapFromRes(app, fallback) }
                 if (com.tungsten.fcl.BuildConfig.DEBUG) {
-                    android.util.Log.i("SC", "Advanced artwork custom=${custom.isPresent} bytes=${image.byteCount}")
+                    val ui = android.os.Looper.myLooper() === android.os.Looper.getMainLooper()
+                    android.util.Log.i("SC", "Advanced artwork custom=${custom.isPresent} bytes=${image.byteCount} ui=$ui")
                 }
                 BitmapDrawable(app.resources, image)
             }

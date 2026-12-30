@@ -11,6 +11,9 @@ import com.tungsten.fcl.activity.MainActivity
 import com.tungsten.fcl.setting.Accounts
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.setting.VersionSetting
+import com.tungsten.fcl.ui.setting.LauncherSettingPage
+import com.tungsten.fcl.ui.setting.LauncherSettingTag
+import com.tungsten.fcllibrary.component.theme.ThemeEngine
 import com.tungsten.fclcore.auth.CharacterSelector
 import com.tungsten.fclcore.auth.NoCharacterException
 import com.tungsten.fclcore.auth.NoSelectedCharacterException
@@ -218,6 +221,16 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
         main.post {
             activity.scAdvanced.open()
             if (com.tungsten.fcl.BuildConfig.DEBUG &&
+                java.io.File(activity.filesDir, "sc-ci-refresh-advanced").delete()) {
+                val theme = ThemeEngine.getTheme()
+                ThemeEngine.setAnimationSpeed(theme.animationSpeed + 1)
+                activity.scAdvanced.refresh()
+                ThemeEngine.setAnimationSpeed(theme.animationSpeed)
+                ThemeEngine.applyColorAlpha(theme.colorAlpha)
+                activity.scAdvanced.refresh()
+                android.util.Log.i("SC", "Advanced refresh during decode")
+            }
+            if (com.tungsten.fcl.BuildConfig.DEBUG &&
                 java.io.File(activity.filesDir, "sc-ci-cancel-advanced").delete()) {
                 activity.scAdvanced.cancelOpening()
                 android.util.Log.i("SC", "Advanced test cancellation requested")
@@ -266,6 +279,28 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
     @JavascriptInterface
     fun debug(clave: String, valor: String) {
         if ((activity.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) == 0) return
+        // Private one-shot marker placed by the CI emulator with run-as.
+        if (clave == "debug_theme_check" && java.io.File(activity.filesDir, "sc-ci-theme").delete()) {
+            main.post {
+                val manager = activity.uiManager
+                when (valor) {
+                    "settings" -> {
+                        manager.switchUI(manager.settingUI)
+                        manager.settingUI.tabLayout.run { selectTab(getTabAt(1)) }
+                    }
+                    "palette" -> {
+                        val page = manager.settingUI.getPage(1) as LauncherSettingPage
+                        page.onButtonClick(LauncherSettingTag.THEME_COLOR_DARK_FETCH)
+                        page.onButtonClick(LauncherSettingTag.THEME_COLOR2_DARK_FETCH)
+                    }
+                    "home" -> manager.switchUI(manager.mainUI)
+                    "controller" -> activity.startActivity(Intent(activity,
+                        com.tungsten.fcl.activity.ControllerActivity::class.java)
+                        .putExtra("controller", com.tungsten.fcl.setting.Controllers.getControllers().first().id))
+                }
+            }
+            return
+        }
         if (clave !in setOf("debug_manifest_url", "debug_no_launch", "debug_app_manifest_url", "debug_ms_authorize_url", "debug_no_server", "debug_manifest_pro_url")) return
         val e = activity.getSharedPreferences("sc", android.content.Context.MODE_PRIVATE).edit()
         if (clave == "debug_no_launch" || clave == "debug_no_server") e.putBoolean(clave, valor == "1") else e.putString(clave, valor)

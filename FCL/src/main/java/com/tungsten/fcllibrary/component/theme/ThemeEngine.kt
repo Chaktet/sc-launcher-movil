@@ -172,20 +172,17 @@ object ThemeEngine {
         }
     }
 
-    private fun applyBackground(context: Context, ltPath: String?, dkPath: String?) {
+    fun saveArtwork(context: Context, dark: Boolean, path: String?) {
+        val destination = if (dark) FCLPath.DK_BACKGROUND_PATH else FCLPath.LT_BACKGROUND_PATH
         runCatching {
-            if (ltPath != null && File(ltPath).exists()) {
-                File(ltPath).copyTo(File(FCLPath.LT_BACKGROUND_PATH), overwrite = true)
-            }
-            if (dkPath != null && File(dkPath).exists()) {
-                File(dkPath).copyTo(File(FCLPath.DK_BACKGROUND_PATH), overwrite = true)
-            }
+            if (path != null && File(path).exists()) File(path).copyTo(File(destination), overwrite = true)
         }
-        val lt = ThemeData.artwork(context, FCLPath.LT_BACKGROUND_PATH, R.drawable.background_light)
-        val dk = ThemeData.artwork(context, FCLPath.DK_BACKGROUND_PATH, R.drawable.background_dark)
+        val artwork = ThemeData.artwork(context, destination,
+            if (dark) R.drawable.background_dark else R.drawable.background_light)
         // MainActivity's theme listener owns display, including forced light and
         // dark modes. A second synchronous load here races the refreshed theme.
-        updateTheme { it.copy(lightArtwork = lt, darkArtwork = dk) }
+        updateTheme { if (dark) it.copy(darkArtwork = artwork) else it.copy(lightArtwork = artwork) }
+        ThemeData.saveTheme(context, getTheme())
     }
 
     fun applyAndSave(context: Context, color: Int) {
@@ -213,23 +210,30 @@ object ThemeEngine {
         ThemeData.saveTheme(context, getTheme())
     }
 
-    fun saveArtwork(context: Context, lt: String?, dk: String?) {
-        applyBackground(context, lt, dk)
-        ThemeData.saveTheme(context, getTheme())
-    }
-
     fun bindControllerBackground(host: FCLActivity, view: View) {
         host.lifecycleScope.launch {
             host.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                var selected: ThemeData? = null
+                var night = false
                 val render = Runnable {
                     val current = getTheme()
                     val dark = isNightMode(host)
+                    if (night == dark && selected?.sameArtwork(current, dark) == true) return@Runnable
+                    selected = current
+                    night = dark
                     launch {
                         val art = withContext(Dispatchers.IO) {
                             if (dark) current.backgroundDk else current.backgroundLt
                         }
-                        if (view.isAttachedToWindow && !host.isFinishing && !host.isDestroyed &&
-                            current === getTheme() && dark == isNightMode(host)) view.background = art
+                        // setContentView has already parented the view at STARTED.
+                        // It may not be attached to the window until the first draw.
+                        if (view.parent != null && !host.isFinishing && !host.isDestroyed &&
+                            current.sameArtwork(getTheme(), dark) && dark == isNightMode(host)) {
+                            view.background = art
+                            if (com.tungsten.fcl.BuildConfig.DEBUG) {
+                                android.util.Log.i("SC", "Controller background ready dark=$dark")
+                            }
+                        }
                     }
                 }
                 addRefreshListener(render)

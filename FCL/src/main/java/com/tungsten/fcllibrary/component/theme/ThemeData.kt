@@ -47,6 +47,9 @@ data class ThemeData(
     val backgroundLt get() = lightArtwork.get()
     val backgroundDk get() = darkArtwork.get()
 
+    fun sameArtwork(other: ThemeData, dark: Boolean): Boolean =
+        if (dark) darkArtwork === other.darkArtwork else lightArtwork === other.lightArtwork
+
     class Artwork(private val load: () -> BitmapDrawable) {
         // A theme lives for the entire process. The screen displaying it owns
         // the bitmap, so switching modes and starting the game can free it.

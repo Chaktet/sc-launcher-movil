@@ -604,10 +604,14 @@ if (customArt) {
   execFileSync('adb', ['shell', '-T', 'run-as', pkg, 'tee', 'files/background/lt.png', 'files/background/dk.png'],
     { input: harbor, stdio: ['pipe', 'ignore', 'pipe'] })
 }
+adb('run-as', pkg, 'touch', 'files/sc-ci-refresh-advanced')
 adb('dumpsys', 'gfxinfo', pkg, 'reset')
 await ev(`SC.avanzado()`)
 await sleep(1500)
 const nativeScreen = scLog()
+comprueba(nativeScreen.includes('Advanced refresh during decode') &&
+  (nativeScreen.match(/Advanced requesting artwork/g) || []).length === 1,
+  'speed and alpha changes preserve the pending decode')
 const loadedArt = nativeScreen.match(/Advanced artwork custom=\w+ bytes=\d+/g) || []
 const readyArt = nativeScreen.match(/Advanced shown success=true ms=(\d+)/)
 comprueba(loadedArt.length === 1 && loadedArt[0].includes('custom=' + customArt) && Boolean(readyArt),
@@ -659,7 +663,25 @@ for (const dark of [originalDark, !originalDark, originalDark]) {
 const decodeRecords = scLog().match(/Advanced artwork custom=\w+ bytes=\d+ ui=\w+/g) || []
 comprueba(decodeRecords.length >= 2 && decodeRecords.every(s => s.includes('custom=' + customArt) && s.includes('ui=false')),
   'both native wallpapers decoded off the main thread')
+const checkTheme = async (action, ms) => {
+  adb('run-as', pkg, 'touch', 'files/sc-ci-theme')
+  await ev(`SC.debug('debug_theme_check', '${action}')`)
+  await sleep(ms)
+}
+await checkTheme('settings', 2200)
+const beforePalette = scLog().split('Advanced requesting artwork').length
+await checkTheme('palette', 2500)
+const paletteLog = scLog()
+comprueba(paletteLog.includes('Advanced palette applied THEME_COLOR_DARK_FETCH') &&
+  paletteLog.includes('Advanced palette applied THEME_COLOR2_DARK_FETCH') &&
+  paletteLog.split('Advanced requesting artwork').length === beforePalette,
+  'both palette fields apply independently without reloading the background')
+await checkTheme('home', 1500)
 comprueba(await backToLauncher(), 'launcher resumes after theme changes')
+await checkTheme('controller', 3000)
+const editor = adb('dumpsys', 'activity', 'activities').split('\n').some(l => /ResumedActivity.*ControllerActivity/.test(l))
+comprueba(editor && scLog().includes('Controller background ready'), 'controller editor displays the active background')
+if (editor) comprueba(await backToLauncher(), 'launcher returns from controller editor')
 
 // ---- Phase 5: a newer app on our website is offered, downloaded, checked and handed to Android's installer ----
 await ev(`SC.debug('debug_app_manifest_url', 'http://10.0.2.2:8000/sc-app.json')`)

@@ -283,7 +283,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
         MainActivity.getInstance().fileLauncher.launchSingleSelection(null, suffix, files -> {
             if (files == null) return;
             String path = files.get(0).toFile(getActivity(), new File(FCLPath.CACHE_DIR)).getAbsolutePath();
-            ThemeEngine.getInstance().saveArtwork(getContext(), isDk ? null : path, isDk ? path : null);
+            ThemeEngine.getInstance().saveArtwork(getContext(), isDk, path);
         });
     }
 
@@ -331,7 +331,12 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
         });
     }
 
-    private int paletteRequest;
+    private final int[] paletteRequests = new int[4];
+
+    private static int paletteField(ThemeData theme, boolean dark, boolean primary) {
+        if (primary) return dark ? theme.getColorDark() : theme._getColor();
+        return dark ? theme.getColor2Dark() : theme._getColor2();
+    }
 
     private void fetchBackgroundColor(LauncherSettingTag tag) {
         ThemeEngine engine = ThemeEngine.getInstance();
@@ -341,9 +346,10 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                 tag == LauncherSettingTag.THEME_COLOR2_DARK_FETCH;
         boolean primary = tag == LauncherSettingTag.THEME_COLOR_FETCH ||
                 tag == LauncherSettingTag.THEME_COLOR_DARK_FETCH;
-        int previous = darkImage ? theme.getColorDark() : theme._getColor();
+        int field = (primary ? 0 : 2) + (darkImage ? 1 : 0);
+        int previous = paletteField(theme, darkImage, primary);
         int fallback = getContext().getColor(R.color.default_theme_color);
-        int request = ++paletteRequest;
+        int request = ++paletteRequests[field];
         Schedulers.io().execute(() -> {
             Bitmap bitmap = (darkImage ? theme.getBackgroundDk() : theme.getBackgroundLt()).getBitmap();
             if (bitmap == null) return;
@@ -353,7 +359,9 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             int color = primary ? (previous == muted ? palette.getLightVibrantColor(dominant) : muted)
                     : palette.getVibrantColor(dominant);
             Schedulers.androidUIThread().execute(() -> {
-                if (request != paletteRequest || theme != engine.getTheme() || !isShowing() ||
+                ThemeData latest = engine.getTheme();
+                if (request != paletteRequests[field] || !theme.sameArtwork(latest, darkImage) ||
+                        paletteField(latest, darkImage, primary) != previous || !isShowing() ||
                         getActivity().isDestroyed() || getActivity().isFinishing() ||
                         !getActivity().hasWindowFocus() || darkMode != ThemeEngine.isNightMode(getContext()) ||
                         !com.tungsten.fcl.sc.ScUi.INSTANCE.isAdvanced((MainActivity) getActivity())) return;
@@ -363,6 +371,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
                     case THEME_COLOR2_FETCH: engine.applyAndSave2(getContext(), color); break;
                     case THEME_COLOR2_DARK_FETCH: engine.applyAndSave2Dark(getContext(), color); break;
                 }
+                if (com.tungsten.fcl.BuildConfig.DEBUG) android.util.Log.i("SC", "Advanced palette applied " + tag);
             });
         });
     }
@@ -373,7 +382,7 @@ public class LauncherSettingPage extends FCLPage implements LauncherSettingAdapt
             if (!backgroundFile.delete() && backgroundFile.exists())
                 Schedulers.androidUIThread().execute(() -> Toast.makeText(getContext(), getContext().getString(R.string.message_failed), Toast.LENGTH_SHORT).show());
 
-            Schedulers.androidUIThread().execute(() -> ThemeEngine.getInstance().saveArtwork(getContext(), null, null));
+            Schedulers.androidUIThread().execute(() -> ThemeEngine.getInstance().saveArtwork(getContext(), isDk, null));
         }).start();
     }
 

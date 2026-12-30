@@ -53,6 +53,10 @@ class ScAdvanced(private val host: MainActivity) {
         if (host.isFinishing || host.isDestroyed ||
             host.lifecycle.currentState != Lifecycle.State.RESUMED || !view.isAttachedToWindow ||
             view.width <= 0 || view.height <= 0) return
+        // Theme copies during slider gestures share the same artwork.
+        val inFlight = pending
+        if (inFlight != null && inFlight.opening == opening && inFlight.matches()) return
+        if (!opening && pending == null && shown?.matches() == true && view.background != null) return
         pause()
         val frame = Frame(opening, view.width, view.height)
         if (shown?.matches() == true && view.background != null) {
@@ -60,6 +64,7 @@ class ScAdvanced(private val host: MainActivity) {
             return
         }
         pending = frame
+        if (BuildConfig.DEBUG) Log.i("SC", "Advanced requesting artwork")
         decoding = host.lifecycleScope.launch {
             val art = withContext(Dispatchers.IO) {
                 if (frame.dark) frame.theme.backgroundDk else frame.theme.backgroundLt
@@ -77,7 +82,7 @@ class ScAdvanced(private val host: MainActivity) {
         val theme = ThemeEngine.getTheme()
         val dark = ThemeEngine.isNightMode(host)
 
-        fun matches() = theme === ThemeEngine.getTheme() && dark == ThemeEngine.isNightMode(host) &&
+        fun matches() = theme.sameArtwork(ThemeEngine.getTheme(), dark) && dark == ThemeEngine.isNightMode(host) &&
             view.width == w && view.height == h
 
         fun current(): Boolean {

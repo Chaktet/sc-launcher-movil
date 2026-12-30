@@ -1,5 +1,12 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-30 00:15 RD · SC Launcher Móvil 0.1.33 · automatic mode and harbor UI <!-- lite2812-mobile-final -->
+- Users requested a single play action and optional performance controls. A first launch selects a compatible set. Automatic adjustment retains the existing pack and player choices on subsequent launches.
+- Added the SC entry, settings search and optional voice, emotes, minimap and world map. Fixed transfer state, archive reuse, resume after interrupted extraction and small screen controls. Skipping unnecessary Java extraction delays removed 6.65 seconds of fixed waits.
+- Release cf04b842e, version code 34. All three signed APKs checked against the live metadata. The release smoke test covers launch, repair and return. Earlier full and extras runs covered the six transitions and cancellation with personal files.
+- Emulator tests and local codec checks do not measure thermal behavior, battery use, in-game FPS on a physical phone or a real voice conversation.
+- Cierre: cerrada
+
 ## 2026-12-19 · App 0.1.32 PUBLICADA: otro renderizador si el juego no dibuja letras + memoria automática
 - Pedido (Felix): un jugador de móvil ve el inicio de sesión del juego sin ninguna letra (marcos e iconos sí); reinstalar no lo arregla.
   «¿No podemos automatizar el renderizador según su teléfono?» → «Constrúyelo ya»; en la 0.1.32 también `ram-adaptativa` («Letras + memoria automática»).
@@ -145,6 +152,7 @@ Cierre: queda abierta — Codex, run CI and test interrupted downloads, RAM, sta
   con tamaño y sha256 = manifiesto. Sin ver en un móvil real.
 
 ## Estado actual
+- 2026-12-30 00:15 RD · App 0.1.33 (34) is live, with the SC harbor, automatic performance settings and optional extras.
 - **19-12 · App 0.1.32 (33) PUBLICADA** (618170cd): cambia de renderizador cuando el juego no dibujó letras (marca del mod sc-avisos-cliente 1.10.0, SC-89) y lleva la memoria automática de `ram-adaptativa`. Sin móvil real. Abierto: mirar los SC-89.
 - Android 0.1.31 (32) from 580cf3f6. Automatic selection uses RAM, cores and GPU. SuperLite (lite), Lite (movil) and PRO (pro) keep the existing manifests. Manual selections take priority.
 - **01-12 · App 0.1.29 PUBLICADA** (code 30, commit a98a4ac4): actualizador blindado (cada paso visible, si Android no responde en

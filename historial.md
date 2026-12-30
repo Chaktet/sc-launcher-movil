@@ -1,5 +1,13 @@
 # Historial · SC Launcher Móvil
 
+## 2026-12-30 06:18 RD · SC Launcher Móvil 0.1.34
+- The launcher retained its WebView renderer after entering the game, eagerly decoded advanced-settings artwork and created transient ZIP and metadata structures. Release the hidden page on handoff, restore it on return, decode the requested image off the UI thread, share transfer buffers and read Fabric descriptors directly. Keep wallpaper resolution, manual settings, microphone choices, retry and fallback behavior.
+- Published tag v0.1.34 (code 35, f6dc0dd8043a24e5ecfd4bb346515ec8090df247). Release workflow 52722888887 and main 52722888752 passed. The three public APKs matched the release hashes, the pinned signing certificate, all 28 UI assets and two required native library pairs per architecture. The website advertises those three files and code 35.
+- The release emulator passed 92 checks against the public 2.4.572 pack including the first game frame, SC Memoria 1.9.9, menu client 2.44.2 and recovery after Android killed the game. Other controlled runs passed 96, 131 and 112 checks. Extras included voice, emotes, minimap, world map and microphone revocation. The early missing emotes archive was confined to the test URL. Its public digest and the corrected test passed.
+- In matched x86_64 emulators with the same Java limit and profile, PSS changed from 2479.63 to 2185.60 MiB after five minutes with extras and 3994.69 to 3103.27 MiB after twenty minutes in the complete profile. At one minute the loading stage varies. The app process includes the game. Neither the emulator nor isolated allocation tests establish physical phone FPS.
+- Learn[codex experience pass] Measure the launcher renderer separately from the game process after the first frame when testing Android memory changes | 0.1.33 retained a renderer at 60 s. All four candidate runs and the release run had released the page and passed recovery.
+- Cierre: cerrada <!-- ram3012-android-final -->
+
 ## 2026-12-30 00:15 RD · SC Launcher Móvil 0.1.33 · automatic mode and harbor UI <!-- lite2812-mobile-final -->
 - Users requested a single play action and optional performance controls. A first launch selects a compatible set. Automatic adjustment retains the existing pack and player choices on subsequent launches.
 - Added the SC entry, settings search and optional voice, emotes, minimap and world map. Fixed transfer state, archive reuse, resume after interrupted extraction and small screen controls. Skipping unnecessary Java extraction delays removed 6.65 seconds of fixed waits.

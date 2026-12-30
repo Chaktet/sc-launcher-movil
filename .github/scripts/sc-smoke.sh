@@ -54,6 +54,12 @@ PKG=$("$BT/aapt2" dump packagename "$APK")
 echo "debug APK=$APK PKG=$PKG" | tee -a evidence/apk.txt
 adb install -r -g "$APK" || { echo "::error::debug install failed"; exit 1; }
 adb shell appops set "$PKG" MANAGE_EXTERNAL_STORAGE allow
+# Reference only. Select the exact same custom wallpaper before the first eager decode.
+adb shell run-as "$PKG" mkdir -p files/background || exit 1
+unzip -p "$APK" assets/sc_ui/img/puerto.webp | adb shell -T run-as "$PKG" tee files/background/lt.png files/background/dk.png >/dev/null || exit 1
+WALL_SHA=$(unzip -p "$APK" assets/sc_ui/img/puerto.webp | sha256sum | cut -d" " -f1)
+adb shell run-as "$PKG" sha256sum files/background/lt.png files/background/dk.png | tee evidence/wallpaper.txt
+test "$(grep -c "^$WALL_SHA " evidence/wallpaper.txt)" = 2 || exit 1
 # -g grants the microphone too. Start the optional voice test as a new player,
 # so it exercises a denial and the path back from Android settings.
 if [ "${SC_PRUEBA:-}" = "extras" ]; then

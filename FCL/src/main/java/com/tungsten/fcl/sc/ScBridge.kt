@@ -20,6 +20,7 @@ import com.tungsten.fclcore.auth.microsoft.MicrosoftAccount
 import com.tungsten.fclcore.auth.microsoft.MicrosoftService
 import java.util.concurrent.CancellationException
 import com.tungsten.fclcore.auth.offline.OfflineAccountFactory
+import com.tungsten.fclcore.util.Lang
 import com.tungsten.fclcore.util.Logging
 import com.tungsten.fclcore.util.platform.MemoryUtils
 import com.tungsten.fcllibrary.util.LocaleUtils
@@ -28,7 +29,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.logging.Level
 
@@ -39,7 +39,6 @@ import java.util.logging.Level
 class ScBridge(private val activity: MainActivity, private val webView: WebView) {
 
     private val main = Handler(Looper.getMainLooper())
-    private val io = Executors.newFixedThreadPool(2)
 
     /** Runs [block] on the main thread and waits for its result (the binder thread may block; main never does). */
     private fun <T> onMain(block: () -> T): T {
@@ -125,7 +124,7 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
                     c.disconnect()
                 }
             }.getOrElse { false to (it.message ?: "error") }
-            ScUi.js("scApp.respuesta(${JSONObject.quote(id)}, $ok, ${JSONObject.quote(body)})")
+            ScUi.jsFor(webView, "scApp.respuesta(${JSONObject.quote(id)}, $ok, ${JSONObject.quote(body)})")
         }
     }
 
@@ -339,6 +338,9 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
     }
 
     companion object {
+        // A page can be recreated after game play. No per-page worker pool,
+        // and no idle threads holding on to native stacks throughout the game.
+        private val io = Lang.threadPool("SC bridge", false, 2, 20, TimeUnit.SECONDS)
         private val HOSTS_DATOS = setOf("descargas.servidorcobblemon.es", "servidorcobblemon.es")
         private val HOSTS_ENLACES = setOf("servidorcobblemon.es", "discord.gg", "discord.com")
     }

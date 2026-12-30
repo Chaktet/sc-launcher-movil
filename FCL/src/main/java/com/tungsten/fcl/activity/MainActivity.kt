@@ -547,7 +547,7 @@ class MainActivity : FCLActivity(), OnSelectListener, View.OnClickListener {
 
     override fun onDestroy() {
         super.onDestroy()
-        ScUi.detach()
+        ScUi.detach(this)
         ThemeEngine.getInstance().removeRefreshListener(themeRefreshListener)
         if (shouldPlayVideo()) {
             mediaPlayer = null

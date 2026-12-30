@@ -115,6 +115,7 @@ object ScArranque {
         wv.bringToFront()
         wv.loadUrl(URL)
         webView = wv
+        ScUi.gameOpened()
     }
 
     /**

@@ -28,16 +28,55 @@ import com.tungsten.fcl.activity.MainActivity
 object ScUi {
     private const val START_URL = "file:///android_asset/sc_ui/index.html"
 
-    private var webView: WebView? = null
+    @Volatile private var webView: WebView? = null
     private var motion: MotionWindow? = null
 
+    // The native launcher stays alive for FCL. While Minecraft owns the screen
+    // we don't need the harbor document, its timers, textures or JS bridge.
+    private object RestoreLauncher : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            owner.lifecycle.removeObserver(this)
+            val host = owner as MainActivity
+            if (!host.isFinishing && !host.isDestroyed && webView == null) attach(host)
+        }
+    }
+
+    fun gameOpened() {
+        motion?.gameOpened()
+    }
+
     // Pause only the local artwork. WebView timers and the game bridge stay untouched.
-    private class MotionWindow(private val host: MainActivity, private val view: WebView) :
+    private class MotionWindow(val host: MainActivity, private val view: WebView) :
         BroadcastReceiver(), DefaultLifecycleObserver, ViewTreeObserver.OnWindowFocusChangeListener {
         private val power = host.getSystemService(PowerManager::class.java)
         private var resumed = false
+        private var stopped = false
+        private var playing = false
+
+        override fun onStart(owner: LifecycleOwner) { stopped = false }
+
+        override fun onStop(owner: LifecycleOwner) {
+            stopped = true
+            releaseIfCovered()
+        }
+
+        fun gameOpened() {
+            playing = true
+            releaseIfCovered()
+        }
+
+        // Both lifecycle orderings occur. Never tear down a visible window,
+        // a regular app switch, an external login or the advanced settings.
+        private fun releaseIfCovered() {
+            if (!playing || !stopped || resumed || view !== webView || !isShowing()) return
+            host.lifecycle.removeObserver(this)
+            release(view)
+            host.lifecycle.addObserver(RestoreLauncher)
+            android.util.Log.i("SC", "Game active, launcher page released")
+        }
 
         override fun onResume(owner: LifecycleOwner) {
+            playing = false
             resumed = true
             ContextCompat.registerReceiver(host, this, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -126,7 +165,12 @@ object ScUi {
     /** Runs JS in our page (main thread). */
     @JvmStatic
     fun js(code: String) {
-        webView?.post { webView?.evaluateJavascript(code, null) }
+        webView?.let { jsFor(it, code) }
+    }
+
+    fun jsFor(target: WebView, code: String) {
+        if (target !== webView) return
+        target.post { if (target === webView) target.evaluateJavascript(code, null) }
     }
 
     /**
@@ -150,10 +194,18 @@ object ScUi {
     }
 
     @JvmStatic
-    fun detach() {
+    fun detach(host: MainActivity) {
+        val view = webView ?: return
+        if (motion?.host !== host) return
         ScMicrosoft.cancel()
+        release(view)
+    }
+
+    private fun release(view: WebView) {
         motion = null
-        webView?.destroy()
         webView = null
+        (view.parent as? ViewGroup)?.removeView(view)
+        view.removeJavascriptInterface("SC")
+        view.destroy()
     }
 }

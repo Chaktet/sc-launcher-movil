@@ -889,6 +889,8 @@ for (let s = 0; s < 120 && !jvm; s += 5) {
 }
 comprueba(jvm, 'JUGAR starts the game (JVMActivity in front)')
 const tJuego = Date.now()
+const launcherReleased = () => adb('logcat', '-d', '-s', 'SC:I').includes('Game active, launcher page released')
+const releasedAtLaunch = launcherReleased()
 sampleRam('start-game')
 const logcat = () => execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString()
 if (EXTRAS) comprueba(/SC-performance.*Battery limit requested: true/.test(logcat()), 'battery cap reaches the launch arguments')
@@ -898,6 +900,7 @@ let caida = logcat().match(/Incompatible mods found|Mod discovery failed|Error a
 comprueba(!caida, `the game is still running 60 s after JUGAR (Fabric found the mods)${caida ? ': ' + [...new Set(caida)].join(' · ') : ''}`)
 const startupSample = () => adb('sh', '-c', `"grep -h 'SC arranque:' /sdcard/SCLauncher/log/fcl.log* 2>/dev/null || true"`)
 const firstStartSample = startupSample()
+comprueba(releasedAtLaunch || launcherReleased(), 'launcher page released after the game opens')
 sampleRam('game-60s')
 translationAudit('game', EXTRAS ? 'all' : COMPLETA ? 'selected' : 'automatic')
 // With a test modpack: its client mods did their start-up work (sc-memoria-cliente 1.7.0 starts Showdown off the main

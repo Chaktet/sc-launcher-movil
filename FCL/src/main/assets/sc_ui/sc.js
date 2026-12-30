@@ -150,8 +150,15 @@
 
   // ---- Settings ----
   const normaliza = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  const extraSearch = [
+    ['minimapa', 'Minimapa'], ['mapas mundo', 'Mapa'], ['microfono voz chat', 'Voz'],
+    ['emotes', 'Emotes'], ['botones controles', 'Botones'], ['idiomas', 'Idiomas']
+  ]
   function filtrar() {
     const keys = normaliza($('buscar').value.trim()).split(/\s+/)
+    const result = extraSearch.find(([tags]) => keys.some(key => key.length >= 3 && tags.split(' ').some(tag => tag.startsWith(key))))
+    $('btnExtras').textContent = result ? result[1] + ' en Extras' : 'Extras'
+    $('perfilAuto').closest('label').hidden = !!result
     $('ajustesRejilla').scrollTop = 0
     let count = 0
     document.querySelectorAll('#ajustesRejilla .ajCol').forEach((column) => {
@@ -303,6 +310,7 @@
       if (input.nextElementSibling) input.nextElementSibling.textContent = input.disabled ? 'Incluido' : ''
     }
     $('btnMicro').hidden = extras.mic || extras.voicechat === 'off'
+    $('dialogo').classList.toggle('needsMic', !$('btnMicro').hidden)
     $('btnMicro').textContent = extras.micSettings ? 'Activar el micrófono en Ajustes de Android' : 'Permitir el uso del micrófono'
   }
   $('btnExtras').onclick = () => {
@@ -332,7 +340,8 @@
   }
   function dialogo(titulo, texto, no, si, alSi, alNo) {
     confirmingGameAction = alSi === repair || alSi === acceptMemoryWarning || alNo === acceptMemoryWarning
-    $('dialogo').classList.remove('conExtras')
+    $('dialogo').classList.remove('conExtras', 'needsMic')
+    $('dialogo').scrollTop = 0
     $('extras').hidden = true
     $('dlgTitulo').textContent = titulo; $('dlgTexto').textContent = texto
     $('dlgNo').textContent = no; $('dlgSi').textContent = si
@@ -427,7 +436,7 @@
   // ---- Preparing the game (Codex design 27-10): our screen for the modpack and FCL's launch steps ----
   const PASOS_FCL = { 'launch.state.version': 1, 'launch.state.mods': 1, 'launch.state.java': 2, 'launch.state.dependencies': 3, 'launch.state.logging_in': 4, 'launch.state.waiting_launching': 5 }
   const carga = { paso: -1, desde: 0, pctDesde: 0, cuenta: '', cambio: 0, reintentar: false }
-  // Retain the native messages in the expanded view, including file names and versions.
+  // Retain the full native messages in the expanded view.
   function summaryText(id, full, short) {
     const el = $(id)
     el.dataset.full = full
@@ -578,7 +587,7 @@
       const t = (texto || '').replace(/…$/, '')
       const comprobando = /^Comprobando el modpack/.test(t)
       // unpacking runs on the phone itself: no download to stall, and its file count is what moves
-      const local = /^Descomprimiendo/.test(t)
+      const local = /^(Descomprimiendo|Comprobando archivos)/.test(t)
       pintaCarga({ paso: comprobando ? 0 : 1, titulo: t, etapa: comprobando ? 'Modpack del servidor' : local ? 'Archivos del juego' : 'Mods y paquete de recursos',
         pct: pct < 0 ? null : pct, cuenta: detalle || '', bps: 0, descarga: !comprobando && !local, cancelable: !comprobando,
         sinRitmo: /pasos|últimos archivos/.test(detalle || '') })

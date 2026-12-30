@@ -12,8 +12,12 @@ import com.tungsten.fcl.setting.Accounts
 import com.tungsten.fcl.setting.Profiles
 import com.tungsten.fcl.setting.VersionSetting
 import com.tungsten.fclcore.auth.CharacterSelector
+import com.tungsten.fclcore.auth.NoCharacterException
 import com.tungsten.fclcore.auth.NoSelectedCharacterException
+import com.tungsten.fclcore.auth.OAuthAccount
+import com.tungsten.fclcore.auth.ServerDisconnectException
 import com.tungsten.fclcore.auth.microsoft.MicrosoftAccount
+import com.tungsten.fclcore.auth.microsoft.MicrosoftService
 import java.util.concurrent.CancellationException
 import com.tungsten.fclcore.auth.offline.OfflineAccountFactory
 import com.tungsten.fclcore.util.Logging
@@ -158,7 +162,18 @@ class ScBridge(private val activity: MainActivity, private val webView: WebView)
             } catch (e: Exception) {
                 if (e is NoSelectedCharacterException || e is CancellationException) return@execute
                 Logging.LOG.log(Level.WARNING, "SC: Microsoft sign-in failed", e)
-                val msg = JSONObject.quote(Accounts.localizeErrorMessage(activity, e))
+                // FCL can return a provider response or an exception message verbatim.
+                // Keep its local, actionable translations, never the raw diagnostic.
+                val msg = JSONObject.quote(when (e) {
+                    is MicrosoftService.XboxAuthorizationException, is MicrosoftService.XBox400Exception,
+                    is MicrosoftService.MinecraftJavaEditionLicenseNotFoundException,
+                    is MicrosoftService.MinecraftJavaEditionProfileNotFoundException,
+                    is MicrosoftService.NoXuiException, is OAuthAccount.WrongAccountException,
+                    is NoCharacterException -> Accounts.localizeErrorMessage(activity, e)
+                    is ServerDisconnectException, is java.io.IOException ->
+                        "No se pudo conectar con Microsoft. Revisa tu conexión y vuelve a intentarlo."
+                    else -> "Vuelve a iniciar sesión con la cuenta que usas para jugar a Minecraft. Si el problema continúa, contacta con soporte."
+                })
                 ScUi.js("scApp.dialogo('No se pudo entrar con Microsoft', $msg, '', 'Entendido', '')")
             }
         }

@@ -824,6 +824,12 @@ object ScPack {
         profile.repository.refreshVersions()
     }
 
+    private fun fileLabel(path: String) = when {
+        path.startsWith("resourcepacks/") -> "Texturas del juego"
+        path.startsWith("mods/") -> "Mods del juego"
+        else -> "Recursos del juego"
+    }
+
     /**
      * Checks every remote file of the pack (modrinth.index.json, sha1) in the instance folder and downloads again
      * the missing or wrong ones. Paths are confined to the instance folder.
@@ -846,12 +852,12 @@ object ScPack {
             val dest = File(root, rel).canonicalFile
             if (!dest.path.startsWith(root.path + File.separator)) throw ScError("Modpack no válido", "Ruta no permitida: $rel")
             val sha1 = f.getAsJsonObject("hashes").get("sha1").asString.lowercase()
-            ui("Comprobando archivos…", i * 100 / files.size(), dest.name)
+            ui("Comprobando archivos…", i * 100 / files.size(), fileLabel(rel))
             if (dest.isFile && hash(dest, "SHA-1") == sha1) return@forEachIndexed
             val url = f.getAsJsonArray("downloads").map { it.asString }
                 .firstOrNull { runCatching { URL(it) }.getOrNull()?.let { u -> u.protocol == "https" && u.host in ALLOWED_FILE_HOSTS } == true }
-                ?: throw ScError("Modpack no válido", "Sin descarga permitida para ${dest.name}.")
-            ui("Descargando ${dest.name}…", i * 100 / files.size())
+                ?: throw ScError("Modpack no válido", "Falta una dirección de descarga válida. Avisa a soporte.")
+            ui("Descargando archivos…", i * 100 / files.size(), fileLabel(rel))
             val tmp = File(dest.path + ".sc-tmp")
             dest.parentFile?.mkdirs()
             runCatching {
@@ -877,12 +883,12 @@ object ScPack {
                     conexionActual = null
                     c.disconnect()
                 }
-            }.onFailure { tmp.delete(); siCancelado(); throw ScError("No se pudo descargar", "Falló la descarga de ${dest.name}. Revisa tu conexión.") }
+            }.onFailure { tmp.delete(); siCancelado(); throw ScError("No se pudo descargar", "Revisa tu conexión y vuelve a intentarlo.") }
             if (hash(tmp, "SHA-1") != sha1) {
                 tmp.delete()
-                throw ScError("Descarga dañada", "${dest.name} llegó dañado. Vuelve a intentarlo.")
+                throw ScError("Descarga dañada", "Un archivo llegó dañado. Vuelve a intentarlo.")
             }
-            if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "No se pudo guardar ${dest.name}.")
+            if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "Comprueba que tengas espacio libre en el móvil y vuelve a intentarlo.")
         }
         verifyOverrides(mrpack, root)
     }
@@ -912,16 +918,16 @@ object ScPack {
                 val rel = e.name.substringAfter('/')
                 val dest = File(root, rel).canonicalFile
                 if (!dest.path.startsWith(root.path + File.separator)) throw ScError("Modpack no válido", "Ruta no permitida: $rel")
-                ui("Comprobando archivos…", i * 100 / entries.size, dest.name)
+                ui("Comprobando archivos…", i * 100 / entries.size, fileLabel(rel))
                 if (dest.isFile && dest.length() == e.size && crc32(dest) == e.crc) return@forEachIndexed
                 val tmp = File(dest.path + ".sc-tmp")
                 dest.parentFile?.mkdirs()
                 z.getInputStream(e).use { inp -> tmp.outputStream().use { inp.copyTo(it, 64 * 1024) } }
                 if (tmp.length() != e.size || crc32(tmp) != e.crc) {
                     tmp.delete()
-                    throw ScError("Modpack dañado", "${dest.name} está dañado en el modpack. Vuelve a intentarlo.")
+                    throw ScError("Modpack dañado", "El modpack contiene un archivo dañado. Vuelve a intentarlo.")
                 }
-                if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "No se pudo guardar ${dest.name}.")
+                if (!tmp.renameTo(dest)) throw ScError("No se pudo guardar", "Comprueba que tengas espacio libre en el móvil y vuelve a intentarlo.")
             }
         }
     }

@@ -157,6 +157,16 @@ border-radius: calc(var(--r)*1.28); border: 2px solid #abebff; box-shadow: inset
   .conExtras .dlgIcono { display:none }
   .conExtras #dlgTexto { font-size:14px; line-height:17px }
 }
+@media(max-height:314px) {
+  #dialogo.conExtras { display:grid; grid-template-columns:minmax(0,1fr) 100px; grid-auto-rows:max-content; align-items:center; padding:5px 12px }
+  .conExtras .filaBotones { grid-column:2; grid-row:1 }
+  .conExtras #dlgTexto,.conExtras #extras { grid-column:1 / -1 }
+}
+@media(max-height:277px) {
+  #dialogo.conExtras.needsMic { padding-block:2px; row-gap:1px }
+  .conExtras.needsMic #extras { row-gap:1px }
+  .conExtras.needsMic #dlgTexto { display:none }
+}
 
 /* Secondary pages keep the same header, rail and background. */
 .panelP { inset:max(60px,13vh) var(--lado-der) 10px calc(var(--rail) + 12px); color:var(--pk-ink); padding:8px; border-radius:14px; background:#06162de8; box-shadow:inset 0 0 0 1px #719cc894 }

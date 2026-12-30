@@ -232,9 +232,12 @@ for (let s = 0; s < 60 && !errMs; s += 2) {
   }
 }
 const logMs = execFileSync('adb', ['logcat', '-d'], { maxBuffer: 256 * 1024 * 1024 }).toString().split('\n').filter((l) => /SC: Microsoft|AADSTS|invalid_grant/.test(l)).slice(0, 5).join(' | ')
+await sleep(1200)
 shot('ui-1c-microsoft-respuesta')
-comprueba(!!errMs && /AADSTS\d+|invalid_grant|invalid_request/.test(errMs + ' ' + logMs),
-  `the code from the redirect is exchanged with Microsoft (fake code refused by Microsoft: «${errMs.slice(0, 120)}» ${logMs.slice(0, 300)})`)
+comprueba(errMs.startsWith('Vuelve a iniciar sesión') && !/AADSTS|Trace ID|Correlation ID|invalid_/i.test(errMs),
+  'Microsoft recovery explains the next step in Spanish without provider diagnostics')
+comprueba(/AADSTS\d+|invalid_grant|invalid_request/.test(logMs),
+  'the code from the redirect is exchanged with Microsoft and the fake code is refused')
 comprueba(!/AADSTS50011|AADSTS700016|AADSTS7000218/.test(errMs + logMs), 'Microsoft accepts our client ID and redirect (no AADSTS50011 / 700016 / 7000218)')
 await ev(`document.getElementById('dlgSi').click()`)
 await ev(`SC.debug('debug_ms_authorize_url', '')`)
@@ -279,11 +282,17 @@ const filterSettings = async query => ev(`(() => {
 })()`)
 await filterSettings('MÁPA')
 comprueba(await visible('#btnExtras') && !(await visible('#selRender')), 'settings search filters options without accents')
+comprueba(await ev("document.getElementById('btnExtras').textContent === 'Mapa en Extras'"), 'the search result names the map and where to find it')
+await sleep(1800)
 shot('ui-4-buscar')
+await ev("document.getElementById('btnExtras').click()")
+comprueba(await visible('#extras [data-extra="xaeroworldmap"]'), 'the search result opens the map option')
+await ev("document.getElementById('dlgSi').click()")
 await filterSettings('zz-no-such-option')
 comprueba(await visible('#sinAjustes') && !(await visible('#btnExtras')), 'empty search explains how to recover')
 await filterSettings('')
 comprueba(await visible('#selRender') && await visible('#btnExtras'), 'clearing search restores settings')
+comprueba(await visible('#perfilAuto') && await ev("document.getElementById('btnExtras').textContent === 'Extras'"), 'clearing search restores automatic mode and the original label')
 
 // ---- Phase 3: JUGAR installs the real server modpack, then a newly published pack is applied by itself ----
 
@@ -404,7 +413,9 @@ const extrasOf = async () => (await profileState()).extras
 const off = await extrasOf()
 comprueba(extraKeys.every(k => off[k] === 'off') && !off.touch && !off.languages, 'SuperLite downloads no extras by default')
 await ev(`document.querySelector('[data-p=ajustes]').click();document.getElementById('btnExtras').click()`)
-await sleep(400)
+// On the software renderer the previous tab can remain on screen after a DOM update.
+await sleep(2400)
+comprueba(await visible('#extras') && await visible('#dlgSi'), 'extras are visible before changing the selection')
 shot('ui-4-extras')
 for (const id of [...extraKeys, 'touch', 'languages']) {
   await ev(`document.querySelector('[data-extra="${id}"]').click()`)
@@ -510,10 +521,19 @@ const modDigest = () => adb('sha256sum', `'${run}/mods/${damaged}'`).split(' ')[
 const beforeMod = modDigest()
 adb('sh', '-c', `"echo damaged > '${run}/mods/${damaged}'"`)
 const ci2 = { version: ci.version + '-2' }
+await ev(`(() => {
+  const detail = document.getElementById('cargaCuenta')
+  const samples = window.scCiProgress = new Set()
+  window.scCiObserver = new MutationObserver(() => samples.add(detail.textContent))
+  window.scCiObserver.observe(detail, { childList: true, subtree: true, characterData: true })
+})()`)
 execFileSync('sh', ['-c', `sed -i 's/"version": *"[^"]*"/"version":"${ci2.version}"/' packci/sc-pack.json`])
 await play()
 const t2 = Date.now()
 comprueba(await esperaPack(ci2.version, 15, 'ui-7b-actualizando'), `a second update is applied (${Math.round((Date.now() - t2) / 1000)} s)`)
+const labels = await ev('window.scCiObserver.disconnect(); Array.from(window.scCiProgress)')
+comprueba(labels.includes('Texturas del juego') && labels.includes('Mods del juego') && !labels.some(l => /\.zip|\.jar/i.test(l)),
+  'file verification names mods and textures without internal file names')
 comprueba(beforeCfg === adb('stat', '-c', '%Y', `'${run}/modpack.cfg'`) && beforeMod === modDigest(),
   'same archive skips reinstallation and still repairs a damaged SC mod byte for byte')
 pasosLentos('update with an unchanged pack, steps')
@@ -574,7 +594,7 @@ if (instalador) {
     await sleep(250)
     if (/mCurrentFocus[^\n]*packageinstaller/i.test(adb('dumpsys', 'window', 'displays'))) break
   }
-  await sleep(400)
+  await sleep(2000)
 }
 shot('ui-8c-instalador')
 if (instalador) { execFileSync('adb', ['shell', 'input', 'keyevent', 'KEYCODE_BACK']); await sleep(2500) }

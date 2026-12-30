@@ -18,12 +18,15 @@ internal object ScRanges {
             val url = URL(address)
             if (url.protocol != "https" || url.host != "descargas.servidorcobblemon.es" ||
                 url.port !in setOf(-1, 443) || url.userInfo != null || url.ref != null) return false
+            // Reads are sequential, including nested packs. Keep one buffer per
+            // assembly, never shared with concurrent downloads.
+            val buffer = ByteArray(65536)
             val bytes = ScPackDelta.build(old, tmp, length, hash, { from, count, output ->
                 cancelled()
                 val request = url.openConnection() as HttpURLConnection
                 try {
                     connection(request)
-                    read(request, from, count, length, output, cancelled)
+                    read(request, from, count, length, output, buffer, cancelled)
                 } finally {
                     connection(null)
                     request.disconnect()
@@ -39,7 +42,7 @@ internal object ScRanges {
     }
 
     private fun read(c: HttpURLConnection, from: Int, count: Int, length: Long,
-                     out: OutputStream, cancelled: () -> Unit) {
+                     out: OutputStream, buffer: ByteArray, cancelled: () -> Unit) {
         val last = from.toLong() + count - 1
         if (from < 0 || count <= 0 || last >= length) throw IOException("Range outside archive")
         c.instanceFollowRedirects = false
@@ -51,7 +54,6 @@ internal object ScRanges {
             (c.contentEncoding ?: "identity") != "identity") throw IOException("Expected byte range")
         c.inputStream.use { input ->
             var left = count
-            val buffer = ByteArray(minOf(65536, left))
             while (left > 0) {
                 cancelled()
                 val n = input.read(buffer, 0, minOf(left, buffer.size))

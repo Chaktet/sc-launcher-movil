@@ -22,6 +22,12 @@ public final class ScPackDeltaTest {
                 z.write(block);
                 z.closeEntry();
             }
+            if (n == 9) {
+                var extra = new ZipEntry("overrides/extra-only-in-the-larger-directory");
+                extra.setTime(1700000000000L);
+                z.putNextEntry(extra);
+                z.closeEntry();
+            }
         }
     }
 
@@ -90,7 +96,7 @@ public final class ScPackDeltaTest {
             long size = ScPackDelta.build(old,tmp,next.length(),hash,(start,count,out) -> {
                 calls[0]++;
                 data.seek(start);
-                if(test.equals("error-cut")) count--;
+                if(test.equals("error-cut") || (test.equals("error-short-directory") && calls[0] == 2)) count--;
                 byte[] buf=new byte[65536];
                 while(count>0) {
                     int n=Math.min(count,buf.length);
@@ -100,6 +106,7 @@ public final class ScPackDeltaTest {
                     bytes[0]+=n;
                     count-=n;
                 }
+                if (test.equals("error-long-directory") && calls[0] == 2) out.write(0);
             }, () -> { if (test.equals("error-cancel") && calls[0]>=3) throw new CancellationException(); },
                     menu.length == 0 ? null : menu[0], menu.length < 2 ? null : menu[1]);
             if(calls[0] > 20 + menu.length * 22 || fail || size!=bytes[0] || size>=next.length() || Files.mismatch(tmp.toPath(),next.toPath())!=-1)
@@ -166,6 +173,13 @@ public final class ScPackDeltaTest {
             File a=root.resolve("a.zip").toFile(), b=root.resolve("b.zip").toFile();
             write(a,1);write(b,2);
             for (String s : new String[]{"sha256","sha512","error-cut","error-corrupt","error-cancel"}) exercise(a,b,root,s);
+            File bigger = root.resolve("extra.zip").toFile();
+            write(bigger, 9);
+            exercise(a, bigger, root, "growing-directory");
+            exercise(bigger, a, root, "shrinking-directory");
+            exercise(bigger, a, root, "error-short-directory");
+            exercise(bigger, a, root, "error-long-directory");
+            Files.delete(bigger.toPath());
             File outerA = root.resolve("old.mrpack").toFile(), outerB = root.resolve("new.mrpack").toFile();
             withJar(outerA, a, 34); withJar(outerB, b, 35);
             exercise(outerA, outerB, root, "menu", a);

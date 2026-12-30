@@ -53,9 +53,9 @@ public final class ScPackDelta {
         int uiIndex = -1, uiHeader, uiSize;
         String uiName;
 
-        Records(byte[] tail, int base) throws IOException {
-            ByteBuffer b = ByteBuffer.wrap(tail).order(ByteOrder.LITTLE_ENDIAN);
-            int end = tail.length - 22;
+        Records(byte[] tail, int size, int base) throws IOException {
+            ByteBuffer b = ByteBuffer.wrap(tail, 0, size).order(ByteOrder.LITTLE_ENDIAN);
+            int end = size - 22;
             int n = b.getShort(end + 10) & 0xffff;
             if (n == 65535) {
                 end -= 76;
@@ -114,19 +114,6 @@ public final class ScPackDelta {
             lengths[n-1] = base - offsets[n-1];
         }
 
-        static Records local(RandomAccessFile file) throws IOException {
-            long length = file.length();
-            check(length > FOOTER && length < Integer.MAX_VALUE);
-            byte[] footer = new byte[FOOTER];
-            file.seek(length - FOOTER);
-            file.readFully(footer);
-            int offset = directoryOffset(footer, (int) length);
-            byte[] tail = new byte[(int)length - offset];
-            file.seek(offset);
-            file.readFully(tail);
-            return new Records(tail, offset);
-        }
-
         // Bounded open addressing, primitive arrays to avoid a per-file object graph on phones.
         int[] match(Records old) {
             int[] table = new int[Integer.highestOneBit(old.keys.length) * 4];
@@ -159,23 +146,58 @@ public final class ScPackDelta {
         }
     }
 
-    private static byte[] bytes(Source remote, int offset, int size) throws IOException {
-        byte[] bytes = new byte[size];
+    private static void read(Source remote, int offset, int size, byte[] bytes) throws IOException {
+        check(size <= bytes.length);
         var out = new OutputStream() {
             int position;
             @Override public void write(int value) throws IOException {
-                check(position < bytes.length);
+                check(position < size);
                 bytes[position++] = (byte) value;
             }
             @Override public void write(byte[] data, int start, int count) throws IOException {
-                check(count <= bytes.length - position);
+                check(count <= size - position);
                 System.arraycopy(data, start, bytes, position, count);
                 position += count;
             }
         };
         remote.read(offset, size, out);
         check(out.position == size);
-        return bytes;
+    }
+
+    // A resource pack can have 75,000 entries and a 9 MiB directory. The previous
+    // directory only provides match hints. Records owns its primitive arrays and
+    // never retains the input bytes, so the new directory can reuse that space.
+    private static final class Update {
+        final byte[] tail;
+        final int tailSize;
+        final Records next;
+        final int[] reuse;
+
+        Update(RandomAccessFile local, Source remote, int length, Runnable cancel,
+               int maxTail, boolean crossProfile) throws IOException {
+            long fileLength = local.length();
+            check(fileLength > FOOTER && fileLength < Integer.MAX_VALUE && length > FOOTER);
+            int oldLength = (int) fileLength;
+            byte[] footer = new byte[FOOTER];
+            local.seek(oldLength - FOOTER);
+            local.readFully(footer);
+            int previous = directoryOffset(footer, oldLength);
+            cancel.run();
+            read(remote, length - FOOTER, FOOTER, footer);
+            int offset = directoryOffset(footer, length);
+            tailSize = length - offset;
+            check(tailSize <= maxTail);
+            int oldSize = oldLength - previous;
+            tail = new byte[Math.max(oldSize, tailSize)];
+            local.seek(previous);
+            local.readFully(tail, 0, oldSize);
+            Records old = new Records(tail, oldSize, previous);
+            cancel.run();
+            read(remote, offset, tailSize, tail);
+            next = new Records(tail, tailSize, offset);
+            check(!crossProfile || (old.screens != null && next.screens != null));
+            reuse = plan(next, old, length, offset);
+        }
     }
 
     private static int[] plan(Records next, Records old, int length, int offset) throws IOException {
@@ -269,23 +291,16 @@ public final class ScPackDelta {
         boolean started = false;
         try (RandomAccessFile local = new RandomAccessFile(file, "r")) {
             if (local.length() > MAX_NESTED_SIZE) return false;
-            Records old = Records.local(local);
             Source member = (pos, n, sink) -> {
                 check(pos >= 0 && n > 0 && pos <= length - n);
                 remote.read(start + header + pos, n, sink);
             };
-            cancel.run();
-            int offset = directoryOffset(bytes(member, length - FOOTER, FOOTER), length);
-            check(length - offset <= 2 * 1024 * 1024);
-            byte[] tail = bytes(member, offset, length - offset);
-            Records next = new Records(tail, offset);
-            if (crossProfile && (old.screens == null || next.screens == null)) return false;
-            int[] reuse = plan(next, old, length, offset);
+            Update update = new Update(local, member, length, cancel, 2 * 1024 * 1024, crossProfile);
             cancel.run();
             started = true;
             remote.read(start, header, out);
-            writeRecords(local, next, reuse, member, out, block, cancel, null, null);
-            out.write(tail);
+            writeRecords(local, update.next, update.reuse, member, out, block, cancel, null, null);
+            out.write(update.tail, 0, update.tailSize);
             return true;
         } catch (IOException e) {
             cancel.run();
@@ -323,20 +338,14 @@ public final class ScPackDelta {
             throw new IOException(ex);
         }
         try (RandomAccessFile source = new RandomAccessFile(base, "r")) {
-            Records old = Records.local(source);
-            checkCancellation.run();
-            byte[] footer = bytes(remote, length - FOOTER, FOOTER);
-            int offset = directoryOffset(footer, length);
-            byte[] tail = bytes(remote, offset, length - offset);
-            Records next = new Records(tail, offset);
-            int[] reuse = plan(next, old, length, offset);
+            Update update = new Update(source, remote, length, checkCancellation, MAX_DIRECTORY, false);
             check(dest.createNewFile());
             boolean complete = false;
             try {
                 try (var out = new DigestOutputStream(new BufferedOutputStream(new FileOutputStream(dest), 128 * 1024), digest)) {
                     byte[] block = new byte[128 * 1024];
-                    writeRecords(source, next, reuse, remote, out, block, checkCancellation, installedMenu, installedUi);
-                    out.write(tail);
+                    writeRecords(source, update.next, update.reuse, remote, out, block, checkCancellation, installedMenu, installedUi);
+                    out.write(update.tail, 0, update.tailSize);
                 }
                 checkCancellation.run();
                 check(dest.length() == length);

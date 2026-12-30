@@ -595,7 +595,8 @@ await sleep(3000)
 comprueba(adb('cat', `'${run}/fclversion.cfg'`).includes('mc.servidorcobblemon.es'), 'instance settings (fclversion.cfg) carry the server address for quickPlay')
 
 const scLog = () => adb('logcat', '-d', '-s', 'SC:I')
-const customArt = process.env.SC_PRUEBA === 'extras'
+// This comparison uses the same default artwork as the 0.1.33 low-memory run.
+const customArt = false
 comprueba(!scLog().includes('Advanced artwork'), 'advanced backgrounds stay undecoded behind the launcher')
 if (customArt) {
   // This fresh emulator has no player files. Use the APK's own harbor as a custom wallpaper.

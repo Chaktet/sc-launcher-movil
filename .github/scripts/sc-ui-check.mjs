@@ -68,7 +68,9 @@ function sampleRam(stage) {
       if (name.includes('webview') && name.includes('sandboxed_process')) pids.set(pid, 'renderer')
     }
     for (const [pid, role] of pids) {
-      const summary = shell('dumpsys', 'meminfo', '-s', pid)
+      // API 34 WebView renderers can crash inside the dumpMemInfo binder call.
+      // Query kernel counters from system_server without calling the target.
+      const summary = shell('dumpsys', 'meminfo', '--local', '-s', pid)
       const amount = label => Number(summary.match(new RegExp(label + ':\\s*(\\d+)'))?.[1] || 0)
       sample.processes.push({ role, pssKiB: amount('TOTAL PSS'), rssKiB: amount('TOTAL RSS'),
         nativeKiB: amount('Native Heap'), javaKiB: amount('Java Heap'), graphicsKiB: amount('Graphics') })
@@ -592,8 +594,11 @@ await ev(`document.getElementById('dlgSi').click()`)
 await sleep(3000)
 comprueba(adb('cat', `'${run}/fclversion.cfg'`).includes('mc.servidorcobblemon.es'), 'instance settings (fclversion.cfg) carry the server address for quickPlay')
 
+adb('dumpsys', 'gfxinfo', pkg, 'reset')
 await ev(`SC.avanzado()`)
 await sleep(1500)
+writeFileSync('evidence/advanced-gfx.txt', adb('dumpsys', 'gfxinfo', pkg).split('\n')
+  .filter(l => /Janky frames|frames rendered|percentile|Slow UI thread|Missed Vsync/i.test(l)).join('\n') + '\n')
 shot('ui-6-avanzado-fcl')
 execFileSync('adb', ['shell', 'input', 'keyevent', 'KEYCODE_BACK'])
 await sleep(1500)
